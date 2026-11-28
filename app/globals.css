@@ -2025,3 +2025,10 @@ body:has(.business-page) .site-footer { margin-top: 48px; }
 .access-launch:focus-visible, .store-skip:focus-visible, .access-dialog :focus-visible,
 html[data-accessibility~="focus"] :focus-visible { outline: 3px solid #005fcc !important; outline-offset: 2px; box-shadow: 0 0 0 6px #fff !important; }
 html[data-accessibility~="links"] a[href] { text-decoration: underline !important; text-underline-offset: .17em; }
+
+.foot-newsletter { display: grid; gap: 10px; }
+.foot-newsletter-consent { display: flex; align-items: flex-start; gap: 9px; color: #f3f2ef; font-size: 14px; line-height: 1.5; cursor: pointer; }
+.foot-newsletter-consent input { flex: none; width: 17px; height: 17px; margin: 2px 0 0; accent-color: #ffda28; }
+.foot-newsletter-privacy { justify-self: start; color: #cccac2; text-decoration: underline; font-size: 13px; }
+.foot-newsletter-feedback { margin: 0; color: #fff; font-size: 14px; }
+.foot-newsletter-feedback[role="alert"] { color: #ffc7b8; }

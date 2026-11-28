@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { Fragment, Suspense, type ComponentType, type ReactNode } from "react";
 import { CATS, type Category, type Product } from "@/lib/catalog";
 import { storefrontCategories } from "@/lib/category-placement";
@@ -23,10 +24,13 @@ import "./admin.css";
 import { Suppliers } from "./Suppliers";
 import { ColorReview } from "./ColorReview";
 import { BusinessQuotes } from "./BusinessQuotes";
+import { NewsletterSubscribers } from "./NewsletterSubscribers";
 import { AdminNavigation } from "./AdminNavigation";
 import { NewProductForm } from "./NewProductForm";
 import "./new-product.css";
 import { BRANDS, uniqueBrandNames } from "@/lib/brands";
+import { adminEmail, emailEnabled } from "@/lib/email/resend";
+import { registerCloudWorker } from "@/lib/suppliers/cloud-worker";
 
 export const metadata: Metadata = { title: "ניהול החנות", robots: { index: false, follow: false } };
 
@@ -46,15 +50,16 @@ const categoryTool = { title: "קטגוריות החנות", description: "הו�
 const newProductTool = { title: "הוספת מוצר", description: "בחרו קטגוריות ומותג, קבעו מחיר ופרסמו את המוצר באתר.", Icon: IconPlus };
 const colorTool = { title: "מיפוי צבעים", description: "בחרו משפחת צבע ודוגמית לגוונים שמופיעים תחת ״צבעים נוספים״.", Icon: IconFilter };
 const quotesTool = { title: "בקשות להצעות מחיר", description: "בקשות שהתקבלו מעמוד ההזמנות לעסקים, מהחדשה לישנה.", Icon: IconBag };
+const newsletterTool = { title: "נרשמים לדיוור", description: "הרשמות מהאתר, מצב ההסכמה ושליחת קופוני ההצטרפות.", Icon: IconUser };
 const navigationTools = {
-  "new-product": newProductTool, categories: categoryTool, colors: colorTool, quotes: quotesTool,
+  "new-product": newProductTool, categories: categoryTool, colors: colorTool, quotes: quotesTool, newsletter: newsletterTool,
   suppliers: { title: "ספקים וייבוא מוצרים", description: "סריקת קטלוגים וייבוא מוצרים מספקים.", Icon: IconPackages },
   bundles: tabs.bundles, sets: tabs.sets, labels: tabs.labels, reviews: tabs.reviews, heroes: tabs.heroes,
 };
 type NavigationTool = keyof typeof navigationTools;
 const toolGroups = [
   { label: "מוצרים וקטגוריות", Icon: IconPackages, tools: ["new-product", "categories", "colors", "suppliers"] },
-  { label: "לקוחות ופניות", Icon: IconUser, tools: ["quotes", "reviews"] },
+  { label: "לקוחות ופניות", Icon: IconUser, tools: ["quotes", "newsletter", "reviews"] },
   { label: "תצוגה ומבצעים", Icon: IconGrid, tools: ["heroes", "labels", "bundles", "sets"] },
 ] satisfies { label: string; Icon: ComponentType; tools: NavigationTool[] }[];
 
@@ -72,7 +77,7 @@ function adminUrl(tab: Tab | NavigationTool, options?: { edit?: string; manage?:
   return "/admin?" + query;
 }
 
-type AdminQuery = { q?: string; site?:string; view?:string; cat?:string; page?:string; item?:string; status?:string; tab?: string; error?: string; product?: string; manage?: string; edit?: string; saved?: string };
+type AdminQuery = { q?: string; quote?: string; site?:string; view?:string; cat?:string; page?:string; item?:string; status?:string; tab?: string; error?: string; product?: string; manage?: string; edit?: string; saved?: string };
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<AdminQuery> }) {
   const params=await searchParams;
@@ -84,10 +89,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const categoryView = query === "categories";
   const colorView = query === "colors";
   const quotesView = query === "quotes";
+  const newsletterView = query === "newsletter";
   const newProductView = query === "new-product";
-  const overviewView = !tab && !supplierView && !categoryView && !colorView && !quotesView && !newProductView;
+  const overviewView = !tab && !supplierView && !categoryView && !colorView && !quotesView && !newsletterView && !newProductView;
+  if ((overviewView || supplierView) && adminEmail() && emailEnabled()) {
+    after(() => registerCloudWorker().catch(error => console.error("Could not register admin email worker", error)));
+  }
   const [store, catalog] = await Promise.all([readAdminStore().then(async (data) => tab === "reviews" || overviewView
-    ? { ...data, reviews: await readReviews(data.reviews) } : data), supplierView || categoryView || colorView || quotesView ? {products: [], categories: []} : loadShopCatalog()]);
+    ? { ...data, reviews: await readReviews(data.reviews) } : data), supplierView || categoryView || colorView || quotesView || newsletterView ? {products: [], categories: []} : loadShopCatalog()]);
   const products = new Map(catalog.products.map((item) => [item.id, item]));
   const reviewProductId = tab === "reviews" && typeof requestedProduct === "string" ? requestedProduct : undefined;
   const productReviews = reviewProductId ? store.reviews.filter((item) => item.productId === reviewProductId) : [];
@@ -110,7 +119,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     ? requestedEditor : undefined;
   const editing = !!tab && tab !== "heroes" && tab !== "sets" && (create || !!editId);
   const info = supplierView ? { title: "ניהול ספקים וייבוא מוצרים", description: "סריקת קטלוגים, התאמת קטגוריות ותמחור מוצרים", Icon: IconPackages }
-    : categoryView ? categoryTool : colorView ? colorTool : quotesView ? quotesTool : newProductView ? newProductTool : tab ? tabs[tab] : overview;
+    : categoryView ? categoryTool : colorView ? colorTool : quotesView ? quotesTool : newsletterView ? newsletterTool : newProductView ? newProductTool : tab ? tabs[tab] : overview;
   const Icon = info.Icon;
   const title = tab === "heroes" ? "באנרים בדף הבית" : manageHref ? "עריכת באנדלים למוצר" : reviewHref ? "ביקורות למוצר"
     : tab && editing ? (create ? tabs[tab].create : tabs[tab].edit) : info.title;
@@ -173,7 +182,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             : colorView ? <Suspense key={JSON.stringify([params.status, params.page])} fallback={<p role="status">טוען צבעים והצעות…</p>}>
               <ColorReview mappings={store.colorMappings} status={params.status} requestedPage={params.page} />
             </Suspense>
-            : quotesView ? <BusinessQuotes requestedPage={params.page} search={params.q} />
+            : quotesView ? <BusinessQuotes requestedPage={params.page} search={params.q} requestedQuote={params.quote} />
+            : newsletterView ? <NewsletterSubscribers requestedPage={params.page} />
             : newProductView ? <NewProductForm categories={storefrontCategories(CATS, store.categoryPlacements)}
               brands={uniqueBrandNames([...BRANDS.map(brand => brand.name), ...catalog.products.flatMap(product => product.brand ? [product.brand] : [])]).sort((a, b) => a.localeCompare(b, "he"))} />
             : !tab ? <StoreOverview store={store} products={catalog.products} />

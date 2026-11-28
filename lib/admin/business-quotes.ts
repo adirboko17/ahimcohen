@@ -86,9 +86,16 @@ export async function submitBusinessQuote(form: FormData) {
   return id;
 }
 
-async function readQuote(id: string): Promise<BusinessQuote> {
+export async function readBusinessQuote(id: string): Promise<BusinessQuote> {
   const response = await adminRequest(objectPath("requests", id + ".json", true));
   return response.json();
+}
+
+export async function getBusinessQuote(id: string) {
+  const response = await adminRequest(objectPath("requests", id + ".json", true));
+  const quote = await response.json() as BusinessQuote;
+  const modified = Date.parse(response.headers.get("last-modified") ?? "");
+  return { id, createdAt: Number.isFinite(modified) ? new Date(modified).toISOString() : undefined, ...quote };
 }
 
 type QuoteFile = { name: string; created_at: string };
@@ -104,7 +111,7 @@ async function listQuoteFiles(offset: number, limit: number): Promise<QuoteFile[
 async function readListedQuote(file: QuoteFile) {
   const id = file.name.replace(/\.json$/, "");
   if (!quoteIdPattern.test(id)) throw new Error("Invalid stored quote key");
-  return { id, createdAt: file.created_at, ...await readQuote(id) };
+  return { id, createdAt: file.created_at, ...await readBusinessQuote(id) };
 }
 
 export async function listBusinessQuotes(page: number, query = "") {
@@ -136,7 +143,7 @@ export async function listBusinessQuotes(page: number, query = "") {
 }
 
 export async function quoteLogo(id: string) {
-  const { logoName } = await readQuote(id);
+  const { logoName } = await readBusinessQuote(id);
   if (!logoName) return null;
   const file = await adminRequest(objectPath("logos", id, true));
   return { name: logoName, body: file.body };

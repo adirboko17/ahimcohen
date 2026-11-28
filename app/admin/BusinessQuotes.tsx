@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { IconCase, IconFwd, IconSearch } from "@/components/icons";
-import { listBusinessQuotes } from "@/lib/admin/business-quotes";
+import { getBusinessQuote, listBusinessQuotes, quoteIdPattern } from "@/lib/admin/business-quotes";
 import styles from "./BusinessQuotes.module.css";
 
 const date = new Intl.DateTimeFormat("he-IL", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jerusalem" });
 
-export async function BusinessQuotes({ requestedPage, search }: { requestedPage?: string; search?: string }) {
+export async function BusinessQuotes({ requestedPage, search, requestedQuote }: { requestedPage?: string; search?: string; requestedQuote?: string }) {
   const page = requestedPage && /^[1-9]\d{0,5}$/.test(requestedPage) ? Number(requestedPage) : 1;
   const query = typeof search === "string" ? search.trim().slice(0, 254) : "";
+  const quoteId = typeof requestedQuote === "string" && quoteIdPattern.test(requestedQuote) ? requestedQuote : undefined;
   const pageUrl = (number: number) => "/admin?" + new URLSearchParams({ tab: "quotes", page: String(number), ...(query && { q: query }) });
   const searchForm = <form action="/admin" method="get" role="search" aria-label="חיפוש בקשות להצעת מחיר" className={styles.search}>
     <input type="hidden" name="tab" value="quotes" />
@@ -20,13 +21,14 @@ export async function BusinessQuotes({ requestedPage, search }: { requestedPage?
     {query && <Link href="/admin?tab=quotes">ניקוי חיפוש</Link>}
   </form>;
   let result;
-  try { result = await listBusinessQuotes(page, query); }
+  try { result = quoteId ? { quotes: [await getBusinessQuote(quoteId)], hasNext: false } : await listBusinessQuotes(page, query); }
   catch (error) {
     console.error("Could not list business quotes", error);
-    return <div className={styles.list}>{searchForm}<p className="admin-panel supplier-box" role="alert">טעינת הבקשות נכשלה. <a href={pageUrl(page)}>טעינה מחדש</a></p></div>;
+    return <div className={styles.list}>{searchForm}<p className="admin-panel supplier-box" role="alert">טעינת הבקשות נכשלה. <Link href={pageUrl(page)}>לכל הבקשות</Link></p></div>;
   }
   return <div className={styles.list}>
     {searchForm}
+    {quoteId && <Link className="btn btn-line" href="/admin?tab=quotes">לכל הבקשות</Link>}
     {!result.quotes.length && <p className={`admin-panel ${styles.empty}`}>{page > 1 ? "אין בקשות נוספות בעמוד הזה." : query ? <>לא נמצאו בקשות עבור ״<bdi>{query}</bdi>״.</> : "טרם התקבלו בקשות להצעת מחיר."}</p>}
     {result.quotes.map(({ id, createdAt, items, branding, contact, logoName }) => {
       const units = items.reduce((total, item) => total + Object.values(item.sizes).reduce((sum, qty) => sum + qty, 0), 0);
@@ -37,7 +39,7 @@ export async function BusinessQuotes({ requestedPage, search }: { requestedPage?
             <strong><bdi>{contact.org}</bdi></strong>
             <span className={styles.byline}>
               <span>איש קשר · <bdi>{contact.name}</bdi></span>
-              <time dateTime={createdAt}>{date.format(new Date(createdAt))}</time>
+              {createdAt && <time dateTime={createdAt}>{date.format(new Date(createdAt))}</time>}
             </span>
           </span>
           <span className={styles.total}><b>{units.toLocaleString("he-IL")}</b> יחידות</span>

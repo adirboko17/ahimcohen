@@ -935,3 +935,9 @@ div.admin-product-suggestions { padding: 14px; color: var(--muted); }
   .catalog-workspace .supplier-batch-bar {row-gap:10px}
   .catalog-identity .btn {font-size:13px;padding-inline:9px}
 }
+
+.admin-newsletter { overflow-x: auto; }
+.admin-newsletter table { width: 100%; min-width: 540px; border-collapse: collapse; text-align: start; }
+.admin-newsletter th, .admin-newsletter td { padding: 12px 14px; border-bottom: 1px solid #e7e4da; text-align: start; }
+.admin-newsletter th { background: #f6f5f0; }
+.admin-newsletter tbody tr:last-child td { border-bottom: 0; }

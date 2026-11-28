@@ -3,20 +3,36 @@
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useCatalog } from "@/lib/catalog-context";
-import { useStore } from "@/lib/store";
+import { newsletterConsent } from "@/lib/newsletter-consent";
 
 export function Footer() {
-  const { flash } = useStore();
   const { categories } = useCatalog();
   const [email, setEmail] = useState("");
-  const onSubmit = (e: FormEvent) => {
+  const [consent, setConsent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [feedback, setFeedback] = useState<{ message: string; error: boolean }>();
+  const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!email.includes("@")) {
-      flash("הזינו כתובת אימייל");
-      return;
+    if (sending) return;
+    setSending(true);
+    setFeedback(undefined);
+    try {
+      const response = await fetch("/api/newsletter", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, consent }),
+      });
+      const { message } = await response.json();
+      setFeedback({ message, error: !response.ok });
+      if (response.ok) {
+        setEmail("");
+        setConsent(false);
+      }
+    } catch {
+      setFeedback({ message: "החיבור לשרת נכשל. אפשר לנסות שוב.", error: true });
+    } finally {
+      setSending(false);
     }
-    setEmail("");
-    flash("נרשמתם. 5% הנחה בדרך למייל");
   };
   return (
     <footer className="site-footer">
@@ -25,16 +41,23 @@ export function Footer() {
           <span className="k foot-title">
             5% הנחה
             <br />
-            על הקנייה הראשונה.
+            לקנייה בחנות.
           </span>
-          <form onSubmit={onSubmit} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <form onSubmit={onSubmit} className="foot-newsletter" aria-busy={sending}>
             <span style={{ fontSize: 15, color: "#bdbdb7" }}>הרשמו למבצעים והטבות במייל.</span>
             <div className="mail">
-              <input type="email" placeholder="כתובת אימייל" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="כתובת אימייל" />
-              <button className="btn btn-yellow" style={{ height: 56, padding: "0 26px", fontSize: 16 }} type="submit">
-                הרשמה
+              <input type="email" autoComplete="email" maxLength={254} required placeholder="כתובת אימייל" value={email}
+                onChange={(e) => setEmail(e.target.value)} aria-label="כתובת אימייל" disabled={sending} />
+              <button className="btn btn-yellow" style={{ height: 56, padding: "0 26px", fontSize: 16 }} type="submit" disabled={sending}>
+                {sending ? "שולח…" : "הרשמה"}
               </button>
             </div>
+            <label className="foot-newsletter-consent">
+              <input type="checkbox" required checked={consent} onChange={e => setConsent(e.target.checked)} disabled={sending} />
+              <span>{newsletterConsent}</span>
+            </label>
+            <Link className="foot-newsletter-privacy" href="/info/privacy">מדיניות פרטיות</Link>
+            {feedback && <p className="foot-newsletter-feedback" role={feedback.error ? "alert" : "status"}>{feedback.message}</p>}
           </form>
         </div>
         <div className="foot-cols">
