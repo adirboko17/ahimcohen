@@ -10,6 +10,18 @@ const source = ts.transpileModule(fs.readFileSync(path.join(__dirname, "../lib/s
 const id = "gid://shopify/Product/42";
 const channel = "gid://shopify/Publication/1";
 
+test("a stock rescan copies the exact source SKU including leading zeros and empty SKUs", () => {
+  const out = {};
+  new Function("require","exports",source)(()=>({}),out);
+  const variant = {id:"local",source:{value:"external"},sku:"old",selectedOptions:[{name:"Size",value:"M"}],
+    availability:{value:"in_stock"},inventoryPolicy:"CONTINUE",inventoryItem:{tracked:true},sellableOnlineQuantity:0};
+  for(const sku of ["00123",""]) {
+    const [item]=out.stockPlan({variants:{nodes:[variant]}},{variants:[{id:"external",sku,options:{Size:"M"},available:true}]});
+    assert.equal(item.supplierSku,sku);
+    assert.equal(item.changed,false);
+  }
+});
+
 function fixture() {
   const row = { source_id: "9151", shopify_product_id: id, collection_ids:["boots"], snapshot:{ id:"9151" } };
   const product = { source:{value:"9151"}, tags:["supplier:redback"], variants:{ nodes:[] }};

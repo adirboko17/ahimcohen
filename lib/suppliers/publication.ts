@@ -107,6 +107,7 @@ export function stockPlan(product: SupplierShopifyProduct, fresh: SupplierProduc
     const before = variant.availability?.value === "in_stock" ? true : variant.availability?.value === "out_of_stock" ? false : null;
     return {
       id: variant.id, policy, value,
+      ...(match && typeof match.sku === "string" && match.sku !== (variant.sku ?? "") ? { supplierSku:match.sku } : {}),
       options: match?.options ?? Object.fromEntries(variant.selectedOptions.map(option => [option.name, option.value])), before, after: available,
       changed: variant.inventoryPolicy !== policy || variant.availability?.value !== value,
       sellable: available || variant.sellableOnlineQuantity > 0,
@@ -115,9 +116,12 @@ export function stockPlan(product: SupplierShopifyProduct, fresh: SupplierProduc
 }
 
 async function syncAvailability(id: string, plan: ReturnType<typeof stockPlan>) {
-  const changes = plan.filter(item => item.changed).map(item => ({
-    id: item.id, inventoryPolicy: item.policy,
-    metafields: [{ namespace: "ahim_supplier", key: "source_availability", type: "single_line_text_field", value: item.value }],
+  const changes = plan.filter(item => item.changed || item.supplierSku !== undefined).map(item => ({
+    id: item.id,
+    ...(item.supplierSku !== undefined && { inventoryItem: { sku: item.supplierSku } }),
+    ...(item.changed && { inventoryPolicy: item.policy, metafields: [
+      { namespace: "ahim_supplier", key: "source_availability", type: "single_line_text_field", value: item.value },
+    ] }),
   }));
   if (!changes.length) return;
   const { productVariantsBulkUpdate } = await adminGraphQL<{

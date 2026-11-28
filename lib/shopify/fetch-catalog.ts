@@ -252,7 +252,9 @@ function toProduct(product: ShopifyProduct, collectionHandle: string): Product {
   if (!images.length && product.featuredImage) images.push(product.featuredImage.url);
   const grouped = product.workerModel;
   const colorGalleries = grouped && Object.fromEntries(colors.map(color => {
-    const prefix = product.title.split(" · דגם ")[0] + " - " + color + " · תמונה ";
+    const primary = choices.find(v => v.color === color && v.image)?.image;
+    const alt = product.images.find(image => image.url === primary)?.altText;
+    const prefix = alt?.match(/^(.* · תמונה )\d+$/)?.[1] ?? product.title.split(" · דגם ")[0] + " - " + color + " · תמונה ";
     return [color, product.images.filter(image => image.altText?.startsWith(prefix)).map(image => image.url)];
   }));
   return {

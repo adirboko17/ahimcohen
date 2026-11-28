@@ -817,6 +817,12 @@ test("Worker siblings share one stable model and retain the exact source variant
   ]);
   assert.throws(()=>groupWorkerProducts("sibling-c-101",[grey,{...red,title:grey.title}]));
   assert.throws(()=>groupWorkerProducts("sibling-c-101",[grey,{...red,brand:"another"}]));
+  const family = groupWorkerProducts("sibling-c-534",
+    [{...grey,title:"חליפת גשם צהוב D300"},{...red,title:"חליפת גשם כתום D300"}],
+    new Map([["2","צהוב"],["12","כתום"]]));
+  assert.equal(family.title,"חליפת גשם D300 · דגם 534");
+  assert.equal(family.variants[1].options["צבע"],"כתום");
+  assert.equal(groupWorkerProducts("sibling-c-101",[grey,{...red,title:"חולצת טישירט - אדום"}]).title,model.title);
 });
 
 test("monitor discoveries keep previous approvals and dismissals across retries", async () => {

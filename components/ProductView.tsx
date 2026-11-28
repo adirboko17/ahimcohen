@@ -104,7 +104,8 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
   const [bErr, setBErr] = useState(false);
 
   if (!p || !base) return null;
-  const displaySku = p.colorGalleries ? (!separateUnits && selectedOption ? variant?.sku : undefined) : p.sku;
+  const supplierVariants = /^ahim-(?:redback|[a-f0-9]{16})-\d+$/.test(p.id) && !!p.choices?.length;
+  const displaySku = p.colorGalleries || supplierVariants ? (!separateUnits && selectedOption ? variant?.sku : undefined) : p.sku;
   const brand = brandByName(p?.brand);
   const ratings = reviewSummary(reviews);
   const sizeLabels = sizeOptions.map((option) => option.label);

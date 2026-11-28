@@ -155,7 +155,7 @@ export async function readWooProduct(read: Reader, domain: string, p: WooProduct
     const original = catalogPrice(Number(prices.price) / unit, Number(prices.regular_price) / unit);
     return {
       id: id(row.id),
-      sku: row.sku || p.sku || "",
+      sku: row.sku || "",
       options,
       available: row.is_in_stock && row.is_purchasable && row.is_on_backorder !== true,
       price: original,
