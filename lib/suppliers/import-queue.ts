@@ -229,9 +229,9 @@ export async function processNextImport(selection?: Pick<Task, "domain" | "sourc
         snapshot = pricedProduct({ ...row.snapshot, brand }, claimed.percent, claimed.manual_price);
       }
       const collections = !row.shopify_product_id && row.collection_ids?.length ? row.collection_ids : claimed.collection_ids;
-      const draft = await importDraft(row, collections, snapshot);
+      const draft = await importDraft(row, collections, snapshot, claimed.percent);
       if (claimed.intent === "publish") {
-        row = await getPreview(claimed.domain, claimed.source_id);
+        row = await getPreview(claimed.domain, draft.sourceId ?? claimed.source_id);
         if (!row || row.shopify_product_id !== draft.id || row.review_state !== "known" || row.scan_error)
           throw new Error("לא ניתן לאמת את הטיוטה לפני הפרסום.");
       }

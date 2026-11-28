@@ -37,6 +37,7 @@ export type ShopifyVariant = {
 };
 
 export type ShopifyProduct = {
+  workerModel?: string;
   id: string;
   handle: string;
   title: string;

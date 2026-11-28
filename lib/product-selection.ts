@@ -21,6 +21,9 @@ export function productColorIndex(product: Product, requestedColor?: string, req
 }
 
 export function productGalleryImages(product: Product, color: string): string[] {
+  if (product.colorGalleries && color) return [...new Set([
+    ...(product.choices ?? []).flatMap(v => v.color === color && v.image ? [v.image] : []), ...(product.colorGalleries[color] ?? []),
+  ])];
   const selected = categoryProductImage(product, { colors: color ? [color] : [], sizes: [], stock: false });
   return [...new Set([
     ...(selected ? [selected] : []),

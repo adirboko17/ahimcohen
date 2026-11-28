@@ -104,6 +104,7 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
   const [bErr, setBErr] = useState(false);
 
   if (!p || !base) return null;
+  const displaySku = p.colorGalleries ? (!separateUnits && selectedOption ? variant?.sku : undefined) : p.sku;
   const brand = brandByName(p?.brand);
   const ratings = reviewSummary(reviews);
   const sizeLabels = sizeOptions.map((option) => option.label);
@@ -147,7 +148,7 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
       id: "spec",
       title: "מפרט",
       lines: [
-        ...(p.sku ? [{ k: "מק״ט", v: p.sku }] : []),
+        ...(displaySku ? [{ k: "מק״ט", v: displaySku }] : []),
         ...(p.brand ? [{ k: "מותג", v: p.brand }] : []),
         { k: "קטגוריה", v: catName },
         ...(p.specs || []).map(([k, v]) => ({ k, v })),
@@ -320,7 +321,7 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
                   <ProductBrand name={brand.name} inline />
                 </Link>
               ) : <span>{p.brand || "האחים כהן"}</span>}
-              <span dir="ltr">{p.sku ? `מק״ט ${p.sku}` : ""}</span>
+              <span aria-live={p.colorGalleries ? "polite" : undefined}>{displaySku && <>מק״ט <bdi>{displaySku}</bdi></>}</span>
             </div>
             {base.promoLabel && <span className="badge y product-promo-label">{base.promoLabel}</span>}
             <h1>{p.name}</h1>

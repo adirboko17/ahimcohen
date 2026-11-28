@@ -506,7 +506,7 @@ test("product opens with the linked color selected and its photo first in both g
     const html = renderProduct(picturedCatalog[0], requested);
     assert.ok(html.includes(`aria-label="${label}" aria-pressed="true"`));
     assert.equal(html.match(/<div class="g-main"><img[^>]* src="([^"]+)"/)[1], image);
-    assert.equal(html.match(/<div class="m-gal scroller"><div class="m-slide"><img[^>]* src="([^"]+)"/)[1], image);
+    assert.equal(html.match(/<div class="m-gal scroller"[^>]*><div class="m-slide"><img[^>]* src="([^"]+)"/)[1], image);
   }
 });
 
@@ -518,6 +518,12 @@ test("gallery color changes prioritize the matching image and preserve other pho
   assert.equal(gallery.filter((src) => src === "/white-l.jpg").length, 1);
   assert.ok(gallery.includes("/default.jpg"));
   assert.ok(gallery.includes("/navy-m.jpg"));
+});
+
+test("a grouped model shows only the exact selected shade and its additional images", () => {
+  const p = {...picturedCatalog[0], colorGalleries:{white:["/white-l.jpg","/white-back.jpg"],navy:["/navy-m.jpg"]}};
+  assert.deepEqual(productSelection.productGalleryImages(p, "white").sort(),
+    [...new Set([...p.choices.filter(c=>c.color==="white" && c.image).map(c=>c.image),"/white-l.jpg","/white-back.jpg"])].sort());
 });
 
 test("unknown URL colors fall back safely and a missing color photo uses the main image", () => {

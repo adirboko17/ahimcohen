@@ -801,6 +801,24 @@ test("a scoped Shopify pull reads additional collections on products already sel
   assert.deepEqual(result.categoryIds, ["1", "2"]);
   assert.equal(result.productType, "Work boots");
 });
+test("Worker siblings share one stable model and retain the exact source variants for checkout and stock", () => {
+  const { groupWorkerProducts } = moduleFor("shopify-source", {"server-only":{}, "./public-source":{}, "./catalog-model":moduleFor("catalog-model")});
+  const shirt = (id, color, sku, available) => ({
+    id, title:"טישירט - "+color, brand:"WORKER",currency:"ILS",category:"חולצות",categoryIds:[id],images:[id+".jpg"],
+    variants:[{id:"v"+id,sku,options:{Size:"S"},price:29,regular:29,image:id+".jpg",available}],
+  });
+  const grey = shirt("2","אפור עכבר","10114S",true), red = shirt("12","אדום","10107S",false);
+  const model = groupWorkerProducts("sibling-c-101",[red,grey]);
+  assert.equal(model.id,grey.id);
+  assert.equal(model.title,"טישירט · דגם 101");
+  assert.deepEqual(model.workerFamily.galleries,{"אפור עכבר":["2.jpg"],"אדום":["12.jpg"]});
+  assert.deepEqual(model.variants.map(v=>[v.id,v.options,v.sku,v.available]),[
+    ["v2",{"צבע":"אפור עכבר",Size:"S"},"10114S",true],["v12",{"צבע":"אדום",Size:"S"},"10107S",false],
+  ]);
+  assert.throws(()=>groupWorkerProducts("sibling-c-101",[grey,{...red,title:grey.title}]));
+  assert.throws(()=>groupWorkerProducts("sibling-c-101",[grey,{...red,brand:"another"}]));
+});
+
 test("monitor discoveries keep previous approvals and dismissals across retries", async () => {
   const ops=[];
   let exists=false;

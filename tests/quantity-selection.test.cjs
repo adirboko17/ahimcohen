@@ -123,6 +123,22 @@ function findElement(node, predicate) {
 const pickerOf = (tree) => findElement(tree, (node) => node.type?.name === "QuantityUnitPicker");
 const addButton = (tree) => findElement(tree, (node) => node.type === "button" && node.props.className === "btn product-add-btn");
 
+test("a Worker model only displays the SKU of the selected color and size", () => {
+  const shirt = {...product, name:"טישירט · דגם 101", colors:["grey"], sizes:["S","M"], sku:"wrong",
+    colorGalleries:{grey:["grey.jpg"]}, deal:undefined, choices:["S","M"].map(size=>({
+      id:"grey-"+size, color:"grey", size, price:29, available:true, sku:"10114"+size,
+    }))};
+  const app = productHarness(shirt,{fromQuantityOffer:false});
+  let tree = app.render();
+  const shown = tree => findElement(tree,n=>n.type==="bdi" && /^10114/.test(n.props.children));
+  assert.equal(shown(tree), undefined);
+  findElement(tree,n=>n.type==="button" && n.props.children==="M").props.onClick();
+  tree = app.render();
+  assert.equal(shown(tree).props.children,"10114M");
+  addButton(tree).props.onClick();
+  assert.deepEqual(app.added,[[[shirt.id,0,"M",1]]]);
+});
+
 test("a complete set adds its Shopify parent at the saved price, while a partial or hidden set cannot use it", () => {
   const base = { ...product, name: "חולצה" };
   const sock = { ...base, id: "sock", name: "גרביים", price: 20, sizes: ["OS"], colors: ["white"],

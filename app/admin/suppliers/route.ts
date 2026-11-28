@@ -219,7 +219,10 @@ export async function POST(request: Request) {
           snapshot = await scanWooProduct(domain,id);
         }
       }
-      await resolveScanIssue(domain,id,site.pull_started_at,snapshot);
+      if (snapshot?.workerFamily && snapshot.id !== id) {
+        await savePreview(snapshot);
+        await resolveScanIssue(domain,id,site.pull_started_at,null);
+      } else await resolveScanIssue(domain,id,site.pull_started_at,snapshot);
       revalidateTag(supplierCategoryReviewTag);
       return Response.json({message:snapshot ? "הסריקה הצליחה והמוצר זמין בקטלוג." : "המוצר הוסר מקטלוג הספק."});
     }
@@ -258,8 +261,8 @@ export async function POST(request: Request) {
         if (brand.length > 150) throw new Error("שם המותג ארוך מדי.");
         const collections = [...new Set(form.getAll("collection").map(String))];
         const snapshot = pricedProduct({ ...row.snapshot, brand }, site.percent, row.manual_price);
-        const imported = await importDraft(row, collections, snapshot);
-        const linked = await getPreview(domain, id);
+        const imported = await importDraft(row, collections, snapshot, site.percent);
+        const linked = await getPreview(domain, imported.sourceId ?? id);
         if (!linked || linked.shopify_product_id !== imported.id || linked.scan_error) {
           throw new Error("נשמר מוצר ב־Shopify. רעננו ובדקו את מצב הפרסום לפני ניסיון נוסף.");
         }
@@ -285,6 +288,7 @@ export async function POST(request: Request) {
       [...new Set(form.getAll("collection").map(String))],
       (row.shopify_product_id && row.draft_snapshot) ||
         pricedProduct({ ...row.snapshot, brand: overrideBrand }, site.percent, row.manual_price),
+      site.percent,
     );
     revalidateTag(supplierCategoryReviewTag);
     return Response.json({

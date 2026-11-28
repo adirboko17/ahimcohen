@@ -1,7 +1,7 @@
 import "server-only";
 import { storefront, withStorefrontFallback } from "./client";
 import { metafieldIdentifiers, ShopifyError } from "./config";
-import { collectionProductsQuery, productsQuery, PRODUCT_COLLECTIONS_QUERY, VARIANTS_BY_SKU_QUERY } from "./operations";
+import { collectionProductsQuery, productsQuery, PRODUCT_COLLECTIONS_QUERY, VARIANTS_BY_SKU_QUERY, WORKER_MODEL_MEDIA_QUERY } from "./operations";
 import type {
   ShopifyImage,
   ShopifyMetafield,
@@ -79,7 +79,7 @@ export async function fetchProductsPage(input: {
     identifiers.length > 0,
   );
   return {
-    items: data.products.nodes.map(mapProduct),
+    items: await Promise.all(data.products.nodes.map(p => completeProduct(p, input.buyerIp))),
     pageInfo: {
       hasNextPage: data.products.pageInfo.hasNextPage,
       endCursor: data.products.pageInfo.endCursor ?? null,
@@ -132,7 +132,7 @@ export async function fetchCollectionProductsPage(input: {
   return {
     collection: { id: data.collection.id, handle: data.collection.handle, title: data.collection.title },
     products: {
-      items: data.collection.products.nodes.map(mapProduct),
+      items: await Promise.all(data.collection.products.nodes.map(p => completeProduct(p, input.buyerIp))),
       pageInfo: {
         hasNextPage: data.collection.products.pageInfo.hasNextPage,
         endCursor: data.collection.products.pageInfo.endCursor ?? null,
@@ -170,6 +170,19 @@ function hasOption(options: { name: string; value: string }[], wanted: string) {
   const needle = wanted.trim().toLowerCase().replace(/^eu\s+/, "");
   if (!needle) return true;
   return options.some((option) => option.value.trim().toLowerCase().replace(/^eu\s+/, "") === needle);
+}
+
+async function completeProduct(product: RawProduct, buyerIp?: string) {
+  const model = /^ahim-[a-f0-9]{16}-\d+$/.test(product.handle) && / · דגם ([a-z0-9_-]+)$/i.exec(product.title)?.[1];
+  if (model && (product.images?.nodes?.length === 8 || product.variants?.nodes?.length === 100)) {
+    const { product: full } = await storefront<{product: {
+      images: {nodes: RawImage[]; pageInfo: {hasNextPage: boolean}};
+      variants: {nodes: RawVariant[]; pageInfo: {hasNextPage: boolean}};
+    } | null}>(WORKER_MODEL_MEDIA_QUERY, {id: product.id}, buyerIp);
+    if (!full || full.images.pageInfo.hasNextPage || full.variants.pageInfo.hasNextPage) throw new ShopifyError("Incomplete Worker model.");
+    product = {...product, ...full};
+  }
+  return {...mapProduct(product), ...(model && {workerModel:model})};
 }
 
 function mapProduct(product: RawProduct): ShopifyProduct {
