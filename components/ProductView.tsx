@@ -268,6 +268,15 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
             key={color}
             ref={mobileGallery}
             className="m-gal scroller"
+            role="region"
+            aria-label={`גלריית תמונות · ${p.name}`}
+            tabIndex={0}
+            onKeyDown={e => {
+              const el = e.currentTarget;
+              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+              e.preventDefault();
+              el.scrollBy({ left: (e.key === "ArrowLeft" ? -1 : 1) * el.clientWidth, behavior: "instant" });
+            }}
             onScroll={(e) => {
               const el = e.currentTarget;
               const i = Math.round(Math.abs(el.scrollLeft) / el.clientWidth);
