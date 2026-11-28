@@ -62,7 +62,7 @@ export function Footer() {
         </div>
         <div className="foot-cols">
           <div className="col">
-            <img src="/logo.avif" alt="Cohen Brothers" className="logo-inv" />
+            <img src="/logo.avif" width={330} height={67} alt="Cohen Brothers" className="logo-inv" />
             <span style={{ fontSize: 15, lineHeight: 1.8, color: "#bdbdb7" }}>
               הפועלים 20, באר שבע
               <br />
