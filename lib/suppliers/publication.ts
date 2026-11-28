@@ -3,7 +3,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { adminGraphQL } from "@/lib/shopify/admin-bundles";
 import { storefront } from "@/lib/shopify/client";
 import { scanRedback, isPilotId, type SupplierProduct } from "./redback";
-import { scanWooProduct } from "./woocommerce";
+import { rescanWooModel, scanWooProduct } from "./woocommerce";
 import { rescanShopify } from "./shopify-source";
 import { productDomain, supplierImportExcluded, supplierKey, type StockChange } from "./catalog-model";
 import { importStatuses } from "./import-queue";
@@ -107,6 +107,7 @@ export function stockPlan(product: SupplierShopifyProduct, fresh: SupplierProduc
     const before = variant.availability?.value === "in_stock" ? true : variant.availability?.value === "out_of_stock" ? false : null;
     return {
       id: variant.id, policy, value,
+      ...(fresh.wooFamily && match && match.sku !== (variant.sku ?? "") && { supplierSku: match.sku }),
       options: match?.options ?? Object.fromEntries(variant.selectedOptions.map(option => [option.name, option.value])), before, after: available,
       changed: variant.inventoryPolicy !== policy || variant.availability?.value !== value,
       sellable: available || variant.sellableOnlineQuantity > 0,
@@ -115,9 +116,11 @@ export function stockPlan(product: SupplierShopifyProduct, fresh: SupplierProduc
 }
 
 async function syncAvailability(id: string, plan: ReturnType<typeof stockPlan>) {
-  const changes = plan.filter(item => item.changed).map(item => ({
-    id: item.id, inventoryPolicy: item.policy,
-    metafields: [{ namespace: "ahim_supplier", key: "source_availability", type: "single_line_text_field", value: item.value }],
+  const changes = plan.filter(item => item.changed || item.supplierSku !== undefined).map(item => ({
+    id: item.id,
+    ...(item.supplierSku !== undefined && { inventoryItem: { sku: item.supplierSku } }),
+    ...(item.changed && { inventoryPolicy: item.policy,
+      metafields: [{ namespace: "ahim_supplier", key: "source_availability", type: "single_line_text_field", value: item.value }] }),
   }));
   if (!changes.length) return;
   const { productVariantsBulkUpdate } = await adminGraphQL<{
@@ -174,8 +177,9 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean, onSto
   if (publish && row.review_state === "ignored") throw new Error(supplierImportExcluded);
   return withLinkedProductLock(row, async token => {
     const id = row.shopify_product_id!;
+    const model = row.draft_snapshot ?? row.snapshot;
     const [fresh, [channelProduct], product] = await Promise.all([
-      row.snapshot.platform === "shopify" ? rescanShopify(row.draft_snapshot ?? row.snapshot) :
+      model.wooFamily ? rescanWooModel(model) : row.snapshot.platform === "shopify" ? rescanShopify(model) :
         row.snapshot.domain || !isPilotId(row.source_id) ? scanWooProduct(productDomain(row.snapshot),row.source_id) : scanRedback(row.source_id), publicationStates([id]), readDraft({ id }),
     ]);
     if (!product || !channelProduct) {
@@ -213,7 +217,7 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean, onSto
     await syncAvailability(id, plan);
     if (!live) await makeVisible(channelProduct);
     await verifyOnSite(plan);
-    if (plan.some(item => item.changed)) onStockApplied?.();
+    if (plan.some(item => item.changed || item.supplierSku !== undefined)) onStockApplied?.();
     if (event) await finishStockUpdate(domain, event, true);
     await savePreview(fresh);
     return { live: true, handle: channelProduct.handle };

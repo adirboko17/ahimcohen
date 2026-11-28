@@ -23,6 +23,7 @@ export type SupplierVariant = {
 export type SupplierProduct = {
   id: string;
   workerFamily?: { handle: string; members: string[]; galleries: Record<string, string[]> };
+  wooFamily?: { members: { id: string; color?: string; variantIds: string[] }[] };
   platform?: "shopify";
   domain?: string;
   brand?: string;

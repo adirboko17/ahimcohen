@@ -198,6 +198,11 @@ async function runPage(domain: string, onStockApplied: () => void) {
         read: site.pull_all || p.categories.some(c => selected.has(String(c.id))) ? () => readWooProduct(read, domain, p) : null })) };
     }
     const page = await sourcePage();
+    const modelIds = site.platform === "woo" && page.products.length ? new Set((await previews(domain, {
+      source_id: "in.(" + page.products.map(product => product.id).join(",") + ")",
+      "draft_snapshot->wooFamily": "not.is.null",
+      select: "source_id",
+    })).map(row => row.source_id)) : undefined;
     // Legacy pulls already in flight can report counts immediately, but have no reliable start time.
     const sampled = (checked: number) => ({
       pull_checked: Math.max(site.pull_checked, checked),
@@ -208,7 +213,7 @@ async function runPage(domain: string, onStockApplied: () => void) {
     for (const [index, p] of page.products.entries()) {
       const progress = { ...sampled(offset + index), lease_until: lease(), page_count: page.pages, pull_total: page.total };
       if (!(await updateSite(domain, progress, { ...owned, select: "domain" })).length) return false;
-      if (!p.read || site.excluded_ids?.includes(p.id)) continue;
+      if (!p.read || site.excluded_ids?.includes(p.id) || modelIds?.has(p.id)) continue;
       let snapshot;
       try {
         snapshot = await p.read();

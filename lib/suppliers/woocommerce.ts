@@ -269,8 +269,59 @@ export async function readWooProduct(read: Reader, domain: string, p: WooProduct
 }
 export async function scanWooProduct(domain: string, sourceId: string) {
   const read = await sourceReader(domain);
+  return readWooProductById(read, domain, sourceId);
+}
+
+async function readWooProductById(read: Reader, domain: string, sourceId: string) {
   if (!/^\d+$/.test(sourceId)) throw new Error("מזהה מוצר לא תקין.");
   const { data } = await read(api + "/" + sourceId);
   if (String(data.id) !== sourceId) throw new Error("זהות המוצר במקור השתנתה.");
   return readWooProduct(read, domain, data);
+}
+
+export function wooModelSnapshot(
+  model: SupplierProduct, sourceProducts: SupplierProduct[],
+): SupplierProduct {
+  const family = model.wooFamily;
+  if (!family || family.members.length < 2 || !family.members.some(member => member.id === model.id) ||
+      new Set(family.members.map(member => member.id)).size !== family.members.length) {
+    throw new Error("קבוצת הצבעים של הספק אינה תקינה.");
+  }
+  const byId = new Map(sourceProducts.map(product => [product.id, product]));
+  const variants = family.members.flatMap(member => {
+    const product = byId.get(member.id);
+    if (!product || product.domain !== model.domain || product.currency !== model.currency) {
+      throw new Error("זהות עמוד הצבע או מטבע המקור השתנו.");
+    }
+    const approved = new Set(member.variantIds);
+    const selected = product.variants.filter(variant => approved.has(variant.id));
+    if (!approved.size || selected.length !== approved.size) {
+      throw new Error("וריאציה מקושרת חסרה בקטלוג הספק.");
+    }
+    return selected.map(variant => {
+      const color = Object.entries(variant.options).find(([key]) => /colou?r|צבע|גוון|גוונים/i.test(key))?.[1];
+      const size = Object.entries(variant.options).find(([key]) => /size|מיד(?:ה|ות|ת)/i.test(key))?.[1];
+      if ((!color && !member.color) || (color && member.color && color !== member.color) ||
+          Object.entries(variant.options).some(([key, value]) => !/colou?r|צבע|גוון|גוונים|size|מיד(?:ה|ות|ת)/i.test(key) &&
+            !(key === "דגם" && value === "רגיל"))) {
+        throw new Error("לא ניתן לזהות צבע ומידה לווריאציה: " + variant.id);
+      }
+      return { ...variant, options: { צבע: color || member.color!, מידה: size || "מידה אחת" } };
+    });
+  });
+  if (new Set(variants.map(variant => variant.id)).size !== variants.length ||
+      new Set(variants.map(variant => JSON.stringify(variant.options))).size !== variants.length) {
+    throw new Error("יש יותר מווריאציה אחת לאותו שילוב צבע ומידה.");
+  }
+  return { ...model, variants };
+}
+
+export async function rescanWooModel(model: SupplierProduct) {
+  const domain = model.domain!;
+  const read = await sourceReader(domain);
+  const products: SupplierProduct[] = [];
+  for (const member of model.wooFamily?.members ?? []) {
+    products.push(await readWooProductById(read, domain, member.id));
+  }
+  return wooModelSnapshot(model, products);
 }
