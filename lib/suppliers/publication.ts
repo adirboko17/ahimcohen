@@ -3,7 +3,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { adminGraphQL } from "@/lib/shopify/admin-bundles";
 import { storefront } from "@/lib/shopify/client";
 import { scanRedback, isPilotId, type SupplierProduct } from "./redback";
-import { scanWooProduct } from "./woocommerce";
+import { rescanWooModel, scanWooProduct } from "./woocommerce";
 import { rescanShopify } from "./shopify-source";
 import { productDomain, supplierImportExcluded, supplierKey, type StockChange } from "./catalog-model";
 import { importStatuses } from "./import-queue";
@@ -186,9 +186,10 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean, onSto
   return withLinkedProductLock(row, async (token, locked = row) => {
     row = locked;
     const id = row.shopify_product_id!;
+    const model = row.draft_snapshot ?? row.snapshot;
     const [fresh, [channelProduct], product] = await Promise.all([
-      scanned && scanned.id === row.source_id && !!scanned.workerFamily === !!row.draft_snapshot?.workerFamily ? scanned :
-        row.snapshot.platform === "shopify" ? rescanShopify(row.draft_snapshot ?? row.snapshot) :
+      model.wooFamily ? rescanWooModel(model) : scanned && scanned.id === row.source_id && !!scanned.workerFamily === !!row.draft_snapshot?.workerFamily ? scanned :
+        row.snapshot.platform === "shopify" ? rescanShopify(model) :
           row.snapshot.domain || !isPilotId(row.source_id) ? scanWooProduct(productDomain(row.snapshot),row.source_id) : scanRedback(row.source_id), publicationStates([id]), readDraft({ id }),
     ]);
     if (!product || !channelProduct) {
@@ -230,7 +231,7 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean, onSto
     await syncAvailability(id, plan);
     if (!live) await makeVisible(channelProduct);
     await verifyOnSite(plan);
-    if (plan.some(item => item.changed)) onStockApplied?.();
+    if (plan.some(item => item.changed || item.supplierSku !== undefined)) onStockApplied?.();
     if (event) await finishStockUpdate(domain, event, true);
     const pricesChanged = await syncSupplierPrices(priceRow, token, priceProduct, fresh);
     if (pricesChanged) onStockApplied?.();

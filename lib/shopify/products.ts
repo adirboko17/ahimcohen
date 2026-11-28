@@ -173,7 +173,7 @@ function hasOption(options: { name: string; value: string }[], wanted: string) {
 }
 
 async function completeProduct(product: RawProduct, buyerIp?: string) {
-  const model = /^ahim-[a-f0-9]{16}-\d+$/.test(product.handle) && / · דגם ([a-z0-9_-]+)$/i.exec(product.title)?.[1];
+  const model = /^ahim-(?:redback|[a-f0-9]{16})-\d+$/.test(product.handle) && / · דגם ([a-z0-9_-]+)$/i.exec(product.title)?.[1];
   const images = product.images?.nodes?.length === 8;
   const variants = product.variants?.nodes?.length === 100;
   if (model && (images || variants)) {
@@ -182,7 +182,7 @@ async function completeProduct(product: RawProduct, buyerIp?: string) {
       variants?: {nodes: RawVariant[]; pageInfo: {hasNextPage: boolean}};
     } | null}>(WORKER_MODEL_MEDIA_QUERY, {id: product.id, images, variants}, buyerIp);
     if (!full || (images && full.images?.pageInfo.hasNextPage !== false) ||
-      (variants && full.variants?.pageInfo.hasNextPage !== false)) throw new ShopifyError("Incomplete Worker model.");
+      (variants && full.variants?.pageInfo.hasNextPage !== false)) throw new ShopifyError("Incomplete supplier model.");
     product = {...product, ...full};
   }
   return {...mapProduct(product), ...(model && {workerModel:model})};

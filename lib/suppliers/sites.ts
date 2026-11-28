@@ -213,7 +213,7 @@ async function runPage(domain: string, onStockApplied: () => void) {
     for (const [index, p] of page.products.entries()) {
       const progress = { ...sampled(offset + index), lease_until: lease(), page_count: page.pages, pull_total: page.total };
       if (!(await updateSite(domain, progress, { ...owned, select: "domain" })).length) return false;
-      if (!p.read || site.excluded_ids?.includes(p.id)) continue;
+      if (!p.read || site.excluded_ids?.includes(p.id) || (site.run_kind === "monitor" && linkedById.get(p.id)?.draft_snapshot?.wooFamily)) continue;
       let snapshot;
       try {
         snapshot = await p.read();

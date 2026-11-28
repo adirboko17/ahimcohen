@@ -565,7 +565,7 @@ test("storefront categories can be created independently, reused and nested unde
   assert.ok([...collections.values()].every(collection => collection.onSite));
 });
 const siteBrands = moduleFor("../brands");
-const { readWooProduct, catalogPage, wooThumbnail, wooReviewImages } = moduleFor("woocommerce", {
+const { readWooProduct, catalogPage, wooThumbnail, wooReviewImages, wooModelSnapshot } = moduleFor("woocommerce", {
   "server-only": {}, "./public-source": {}, "./catalog-model": moduleFor("catalog-model"), "@/lib/brands": siteBrands,
 });
 test("pull estimates use measured first-page work and reserve 100% for completion", () => {
@@ -633,6 +633,29 @@ test("a pull reports product progress inside page one and stops claiming work af
   assert.deepEqual(await sites.listSites(), []);
   assert.equal(site.lease, null);
   assert.equal(site.state, "idle");
+});
+test("a grouped Woo model keeps native colors and exact SKUs including an empty SKU", () => {
+  const base = { id: "10", domain: "example.com", currency: "ILS" };
+  const model = { ...base, wooFamily: { members: [
+    { id: "10", variantIds: ["11"] },
+    { id: "20", color: "שחור", variantIds: ["21"] },
+  ] } };
+  const products = [
+    { ...base, variants: [
+      { id: "11", sku: "001-XL", available: true, options: { "בחירת צבע": "לבן", Size: "XL" } },
+      { id: "12", sku: "002-M", available: true, options: { "בחירת צבע": "לבן", Size: "M" } },
+    ] },
+    { ...base, id: "20", variants: [{ id: "21", sku: "", available: false, options: { "מידות נעליים": "XL" } }] },
+  ];
+  const snapshot = wooModelSnapshot(model, products);
+  assert.deepEqual(snapshot.variants.map(({sku, options, available}) => [sku, options, available]), [
+    ["001-XL", { צבע: "לבן", מידה: "XL" }, true],
+    ["", { צבע: "שחור", מידה: "XL" }, false],
+  ]);
+  assert.throws(() => wooModelSnapshot(model, products.slice(0, 1)), /זהות עמוד הצבע/);
+  assert.throws(() => wooModelSnapshot({ ...model, wooFamily: { members: [
+    model.wooFamily.members[0], { ...model.wooFamily.members[1], color: "לבן" },
+  ] } }, products), /אותו שילוב/);
 });
 const domain = "example.com",
   sourceImage = "https://example.com/img.jpg";
