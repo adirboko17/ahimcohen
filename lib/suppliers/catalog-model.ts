@@ -99,6 +99,19 @@ export function indexCollectionProgress(site: Pick<Site, "pull_all" | "index_gro
   const elapsed = (Date.parse(site.pull_sampled_at || "") || observedAt) - Date.parse(site.pull_started_at || "");
   return { checked, total, secondsLeft: remainingSeconds(checked, total - checked, elapsed) };
 }
+type MonitorStage = Pick<Site, "phase" | "pull_all" | "index_group" | "pull_started_at" | "pull_sampled_at" | "pull_checked" | "pull_total">;
+export function monitorStageProgress(site: MonitorStage, collections: number, baseline: PullSample | null) {
+  const indexing = site.phase === "index";
+  const groups = indexing ? indexCollectionProgress(site, collections, 0) : null;
+  const checked = indexing ? groups?.checked ?? 0 : site.pull_checked;
+  const total = indexing ? groups?.total ?? null : site.pull_total;
+  const sampledAt = Date.parse(site.pull_sampled_at ?? "");
+  // Only the linked phase starts at the beginning of the run. Later phases need their own samples.
+  const start = site.phase === "linked" ? { checked: 0, sampledAt: Date.parse(site.pull_started_at ?? "") } : baseline;
+  const percent = total === null || total === 0 ? null : Math.min(100, Math.floor(100 * checked / total));
+  const secondsLeft = total !== null && start ? remainingSeconds(checked - start.checked, total - checked, sampledAt - start.sampledAt) : null;
+  return { checked, total, percent, secondsLeft, sampledAt };
+}
 export const supplierKey = (domain: string) => (domain === "redback.co.il" ? "redback" : domain);
 export const productDomain = (p: SupplierProduct) => p.domain || "redback.co.il";
 export const productBrand = (p: SupplierProduct) => p.brand ?? (!p.domain ? "Redback" : "");
@@ -160,8 +173,9 @@ export function pricedProduct(p: SupplierProduct, percent: number, manual: numbe
   return {
     ...p,
     variants: p.variants.map((variant) => {
-      const price = manual ?? adjust(catalogPrice(variant.price, variant.regular));
-      return { ...variant, price, regular: price };
+      const supplierRegular = catalogPrice(variant.price, variant.regular);
+      const price = manual ?? adjust(supplierRegular);
+      return { ...variant, price, regular: price, ...(manual === null && { supplierRegular }) };
     }),
   };
 }

@@ -25,6 +25,23 @@ test("the supplier monitor countdown displays hours, minutes and seconds", () =>
   assert.equal(formatMonitorCountdown(3599), "00:59:59");
   assert.equal(formatMonitorCountdown(0), "00:00:00");
 });
+test("monitor counts and estimates use the current stage and its actual measurements", () => {
+  const { monitorStageProgress } = moduleFor("catalog-model");
+  const run = { phase: "linked", pull_started_at: "2026-11-28T14:00:00Z", pull_sampled_at: "2026-11-28T14:10:00Z",
+    pull_checked: 25, pull_total: 100, pull_all: true, index_group: 0 };
+  const linked = monitorStageProgress(run, 500, null);
+  assert.equal(linked.percent, 25);
+  assert.equal(linked.secondsLeft, 1800);
+  assert.equal(monitorStageProgress({ ...run, pull_checked: 1 }, 0, null).secondsLeft, null);
+  assert.equal(monitorStageProgress({ ...run, pull_checked: 100 }, 0, null).percent, 100);
+  const catalog = { ...run, phase: "catalog" };
+  assert.equal(monitorStageProgress(catalog, 0, null).secondsLeft, null);
+  assert.equal(monitorStageProgress(catalog, 0, { checked: 20, sampledAt: linked.sampledAt - 10000 }).secondsLeft, 150);
+  assert.equal(monitorStageProgress({ ...run, pull_total: null }, 0, null).percent, null);
+  assert.equal(monitorStageProgress({ ...run, pull_checked: 0, pull_total: 0 }, 0, null).secondsLeft, null);
+  assert.equal(monitorStageProgress({ ...run, phase: "index" }, 500, null).percent, null);
+  assert.equal(monitorStageProgress({ ...run, phase: "index", pull_all: false, index_group: 10 }, 50, null).percent, 20);
+});
 test("supplier brand detection separates declared brands, likely brands and missing values", () => {
   const product = { id: "43467", domain: "redback.co.il", brand: "", category: "ביגוד · מכנסיים", categoryIds: ["46"],
     title: "Angler Strech pants", description: [], attributes: [] };
@@ -277,8 +294,8 @@ test("site percentage and manual pricing use the original price, not the supplie
     ],
   };
   assert.deepEqual(pricedProduct(p, 10, null).variants, [
-    { price: 132, regular: 132 },
-    { price: 108.9, regular: 108.9 },
+    { price: 132, regular: 132, supplierRegular: 120 },
+    { price: 108.9, regular: 108.9, supplierRegular: 99 },
   ]);
   assert.equal(pricedProduct(p, -10, null).variants[0].price, 108);
   assert.deepEqual(pricedProduct(p, 10, 105).variants, [
@@ -589,6 +606,7 @@ test("a pull reports product progress inside page one and stops claiming work af
       readWooProduct: async (_, domain, p) => p,
     },
     "./storage": {
+      previews: async () => [],
       shopFilter: () => ({ shop_domain: "eq.test" }),
       supplierRequest: async (table, method, filters, body) => {
         assert.equal(table, "ahim_supplier_sites");
@@ -747,7 +765,7 @@ test("a full pull already past product indexing starts saving products in the sa
         if (values.pull_total !== undefined) counts.push(values.pull_total);
       }
       return [{ ...site }];
-    }, savePreview: async snapshot => saved.push(snapshot) },
+    }, previews: async () => [], savePreview: async snapshot => saved.push(snapshot) },
   });
   await worker.processCatalogJobs();
   assert.deepEqual(saved, [{ id: "42", categoryIds: ["1"] }]);

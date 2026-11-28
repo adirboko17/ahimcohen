@@ -21,10 +21,17 @@ test("a stock rescan copies the exact source SKU including leading zeros and emp
     assert.equal(item.changed,false);
   }
 });
+function moduleFor(name, deps) {
+  const file = path.join(__dirname, "../lib/suppliers", name + ".ts");
+  const code = ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const exported = {};
+  new Function("require", "exports", code)(key => deps[key], exported);
+  return exported;
+}
 
 function fixture() {
   const row = { source_id: "9151", shopify_product_id: id, collection_ids:["boots"], snapshot:{ id:"9151" } };
-  const product = { source:{value:"9151"}, tags:["supplier:redback"], variants:{ nodes:[] }};
+  const product = { id, source:{value:"9151"}, tags:["supplier:redback"], variants:{ nodes:[] }};
   const fresh = { variants:[] };
   for (const [i, available, own] of [[1,true,0],[2,false,0],[3,false,2]]) {
     product.variants.nodes.push({ id:"variant-"+i,source:{value:String(i)},inventoryPolicy:available?"DENY":"CONTINUE",
@@ -41,6 +48,17 @@ function fixture() {
   const deps = {
     "server-only":{}, "node:timers/promises":{setTimeout:async()=>{}},
     "@/lib/shopify/admin-bundles":{adminGraphQL: async(query,vars)=>{
+      if (query.includes("query CheckSupplierPrices")) return { nodes: product.variants.nodes.filter(v => vars.ids.includes(v.id)) };
+      if (query.includes("mutation SyncSupplierPrices")) {
+        assert.equal(vars.id, id);
+        events.push("prices");
+        return { productVariantsBulkUpdate: { userErrors: [], productVariants: vars.variants.map(update => {
+          const variant = product.variants.nodes.find(v => v.id === update.id);
+          variant.price = update.price;
+          variant.syncedPrice = { jsonValue: JSON.parse(update.metafields[0].value) };
+          return variant;
+        }) } };
+      }
       if (query.includes("query SupplierChannels")) return {nodes:[{...state, source:product.source, tags:product.tags}]};
       if (query.includes("mutation SupplierStock")) {
         assert.equal(vars.id,id);
@@ -74,7 +92,7 @@ function fixture() {
       return {nodes:product.variants.nodes.map(v=>({id:v.id,availableForSale:v.inventoryPolicy==="CONTINUE"||v.sellableOnlineQuantity>0}))};
     }},
     "./redback":{scanRedback:async()=>fresh,isPilotId:()=>true},
-    "./woocommerce":{}, "./catalog-model":{productDomain:()=>"redback.co.il",supplierKey:()=>"redback"},
+    "./woocommerce":{}, "./catalog-model":moduleFor("catalog-model", {}),
     "./import-queue":{importStatuses:async(domain,ids)=>{
       assert.equal(domain,"redback.co.il"); assert.deepEqual(ids,[row.source_id]); return tasks;
     }},
@@ -101,10 +119,54 @@ function fixture() {
       verifyDraft:()=>events.push("contents")},
     "./storage":{withLinkedProductLock:async(_,fn)=>fn(),savePreview:async()=>events.push("save")},
   };
+  deps["./price-sync"] = moduleFor("price-sync", deps);
   const api = {};
   new Function("require","exports","process",source)(key=>deps[key],api,{env:{SHOPIFY_BUNDLE_PUBLICATION_ID:channel}});
   return {api,row,state,product,fresh,events,changes,deps,tasks,unpublishErrors};
 }
+
+test("scans follow regular price changes with the current percentage and preserve manual overrides", async () => {
+  const f = fixture();
+  Object.assign(f.state, { status: "ACTIVE", onSite: true });
+  Object.assign(f.row, { review_state: "known", manual_price: null });
+  for (const v of f.fresh.variants) Object.assign(v, { price: 60, regular: 100 });
+  f.row.snapshot.variants = structuredClone(f.fresh.variants);
+  f.row.draft_snapshot = { variants: f.fresh.variants.map(v => ({ ...v, price: 110, regular: 110 })) };
+  for (const v of f.product.variants.nodes) Object.assign(v, { price: "110.00", compareAtPrice: null });
+  const [auto, edited, sale] = f.product.variants.nodes;
+  edited.price = "95";
+  sale.compareAtPrice = "120";
+  let percent = 10;
+  Object.assign(f.deps["./storage"], {
+    shopFilter: () => ({}), supplierRequest: async () => [{ percent }],
+    saveCorrectedDraftPrices: async (_, token, snapshot) => { f.row.draft_snapshot = snapshot; },
+  });
+  const scan = () => f.api.refreshLinkedProduct(f.row, false);
+  await scan();
+  assert.equal(f.events.includes("prices"), false);
+  for (const v of f.fresh.variants) { v.price = 70; v.regular = 123.45; }
+  const saved = f.deps["./storage"].saveCorrectedDraftPrices;
+  f.deps["./storage"].saveCorrectedDraftPrices = async () => { throw Error("lost database write"); };
+  await assert.rejects(scan, /lost database write/);
+  f.deps["./storage"].saveCorrectedDraftPrices = saved;
+  await scan();
+  assert.equal(auto.price, "135.80");
+  assert.equal(f.row.draft_snapshot.variants[0].price, 135.8);
+  assert.equal(f.events.filter(e => e === "prices").length, 1);
+  assert.equal(edited.price, "95");
+  assert.equal(sale.price, "110.00");
+  percent = undefined;
+  f.fresh.variants[0].price = 50;
+  await scan();
+  assert.equal(auto.price, "135.80");
+  f.fresh.variants[0].regular = 90;
+  await scan();
+  assert.equal(auto.price, "90.00");
+  f.row.manual_price = 90;
+  f.fresh.variants[0].regular = 75;
+  await scan();
+  assert.equal(auto.price, "90.00");
+});
 
 test("publishing targets the existing product and site, synchronizes variants, and preserves local stock",async()=>{
   const f=fixture();

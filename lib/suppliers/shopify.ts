@@ -227,6 +227,7 @@ export type SupplierShopifyProduct = {
     sellableOnlineQuantity: number;
     source: { value: string } | null;
     availability: { value: string } | null;
+    syncedPrice?: { jsonValue: { regular: number; price: number } } | null;
     price: string;
     compareAtPrice: string | null;
     sku: string;
@@ -235,7 +236,8 @@ export type SupplierShopifyProduct = {
   }>;
 };
 const variantFields = `id sku price compareAtPrice inventoryPolicy inventoryItem{tracked} sellableOnlineQuantity selectedOptions{name value} media(first:1){nodes{id}}
-      source:metafield(namespace:"ahim_supplier",key:"variant_id"){value} availability:metafield(namespace:"ahim_supplier",key:"source_availability"){value}`;
+      source:metafield(namespace:"ahim_supplier",key:"variant_id"){value} availability:metafield(namespace:"ahim_supplier",key:"source_availability"){value}
+      syncedPrice:metafield(namespace:"ahim_supplier",key:"synced_price"){jsonValue}`;
 const draftPage = "pageInfo{hasNextPage endCursor}";
 const mediaFields = "id status alt ... on MediaImage{image{url}}";
 

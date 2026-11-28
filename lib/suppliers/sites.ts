@@ -198,6 +198,11 @@ async function runPage(domain: string, onStockApplied: () => void) {
         read: site.pull_all || p.categories.some(c => selected.has(String(c.id))) ? () => readWooProduct(read, domain, p) : null })) };
     }
     const page = await sourcePage();
+    const pageIds = page.products.map(p => p.id);
+    const linked = pageIds.length ? await previews(domain, {
+      source_id: "in.(" + pageIds.join(",") + ")", shopify_product_id: "not.is.null",
+    }) : [];
+    const linkedById = new Map(linked.map(row => [row.source_id, row]));
     // Legacy pulls already in flight can report counts immediately, but have no reliable start time.
     const sampled = (checked: number) => ({
       pull_checked: Math.max(site.pull_checked, checked),
@@ -223,7 +228,21 @@ async function runPage(domain: string, onStockApplied: () => void) {
           continue;
         }
       }
-      await savePreview(snapshot, site.run_kind === "monitor" && !site.baseline_exceptions?.includes(p.id));
+      const row = linkedById.get(snapshot.id);
+      if (row && site.run_kind !== "monitor") {
+        try {
+          const { refreshLinkedProduct } = await import("./publication");
+          const result = await refreshLinkedProduct(row, false, undefined, snapshot);
+          if (result.live) onStockApplied();
+        } catch (error) {
+          if (retryAt(error)) throw error;
+          issues.push({ id: p.id, title: p.name, image: p.image, message: message(error) });
+          continue;
+        }
+      } else if (!row || !issues.some(issue => issue.id === row.source_id)) {
+        // Keep catalog categories, but preserve the previous price baseline when a linked scan failed.
+        await savePreview(snapshot, site.run_kind === "monitor" && !site.baseline_exceptions?.includes(p.id));
+      }
       pulled++;
     }
     const saved = await updateSite(

@@ -7,6 +7,7 @@ import { scanWooProduct } from "./woocommerce";
 import { rescanShopify } from "./shopify-source";
 import { productDomain, supplierImportExcluded, supplierKey, type StockChange } from "./catalog-model";
 import { importStatuses } from "./import-queue";
+import { syncSupplierPrices } from "./price-sync";
 import { finishStockUpdate, pendingStockUpdate, stageStockUpdate } from "./monitor-report";
 import { readDraft, repairImportedSalePrices, repairMissingDraftBrand, verifyDraft, type SupplierShopifyProduct } from "./shopify";
 import { savePreview, withLinkedProductLock, type Preview } from "./storage";
@@ -123,13 +124,14 @@ async function syncAvailability(id: string, plan: ReturnType<typeof stockPlan>) 
       { namespace: "ahim_supplier", key: "source_availability", type: "single_line_text_field", value: item.value },
     ] }),
   }));
-  if (!changes.length) return;
-  const { productVariantsBulkUpdate } = await adminGraphQL<{
-    productVariantsBulkUpdate: { userErrors: { message: string }[] };
-  }>(`mutation SupplierStock($id:ID!, $variants:[ProductVariantsBulkInput!]!){
-    productVariantsBulkUpdate(productId:$id, variants:$variants, allowPartialUpdates:false){ userErrors{message} }
-  }`, { id, variants: changes });
-  checkErrors(productVariantsBulkUpdate);
+  for (let i = 0; i < changes.length; i += 250) {
+    const { productVariantsBulkUpdate } = await adminGraphQL<{
+      productVariantsBulkUpdate: { userErrors: { message: string }[] };
+    }>(`mutation SupplierStock($id:ID!, $variants:[ProductVariantsBulkInput!]!){
+      productVariantsBulkUpdate(productId:$id, variants:$variants, allowPartialUpdates:false){ userErrors{message} }
+    }`, { id, variants: changes.slice(i, i + 250) });
+    checkErrors(productVariantsBulkUpdate);
+  }
 }
 
 export async function makeVisible(product: Pick<ChannelProduct, "id" | "onSite" | "status">) {
@@ -149,11 +151,16 @@ export async function makeVisible(product: Pick<ChannelProduct, "id" | "onSite" 
 async function verifyOnSite(plan: Pick<ReturnType<typeof stockPlan>[number], "id" | "sellable">[]) {
   for (const delay of [0, 500, 1500, 3000]) {
     if (delay) await pause(delay);
-    const data = await storefront<{ nodes: ({ id: string; availableForSale: boolean } | null)[] }>(
-      `query SupplierLiveVariants($ids:[ID!]!){nodes(ids:$ids){... on ProductVariant{id availableForSale}}}`,
-      { ids: plan.map(item => item.id) });
-    const live = new Map(data.nodes.flatMap(v => v ? [[v.id, v.availableForSale] as const] : []));
-    if (plan.every(v => live.get(v.id) === v.sellable)) return;
+    let verified = true;
+    for (let i = 0; i < plan.length; i += 250) {
+      const batch = plan.slice(i, i + 250);
+      const data = await storefront<{ nodes: ({ id: string; availableForSale: boolean } | null)[] }>(
+        `query SupplierLiveVariants($ids:[ID!]!){nodes(ids:$ids){... on ProductVariant{id availableForSale}}}`,
+        { ids: batch.map(item => item.id) });
+      const live = new Map(data.nodes.flatMap(v => v ? [[v.id, v.availableForSale] as const] : []));
+      if (!batch.every(v => live.get(v.id) === v.sellable)) { verified = false; break; }
+    }
+    if (verified) return;
   }
   throw new Error("Shopify טרם אישרה באתר את זמינות כל הווריאציות. לחצו על סרוק עכשיו לבדיקה חוזרת.");
 }
@@ -174,13 +181,15 @@ async function recoverStockUpdate(domain: string, id: string, product: SupplierS
   if (applied) onStockApplied();
 }
 
-export async function refreshLinkedProduct(row: Preview, publish: boolean, onStockApplied?: () => void) {
+export async function refreshLinkedProduct(row: Preview, publish: boolean, onStockApplied?: () => void, scanned?: SupplierProduct) {
   if (publish && row.review_state === "ignored") throw new Error(supplierImportExcluded);
-  return withLinkedProductLock(row, async token => {
+  return withLinkedProductLock(row, async (token, locked = row) => {
+    row = locked;
     const id = row.shopify_product_id!;
     const [fresh, [channelProduct], product] = await Promise.all([
-      row.snapshot.platform === "shopify" ? rescanShopify(row.draft_snapshot ?? row.snapshot) :
-        row.snapshot.domain || !isPilotId(row.source_id) ? scanWooProduct(productDomain(row.snapshot),row.source_id) : scanRedback(row.source_id), publicationStates([id]), readDraft({ id }),
+      scanned && scanned.id === row.source_id && !!scanned.workerFamily === !!row.draft_snapshot?.workerFamily ? scanned :
+        row.snapshot.platform === "shopify" ? rescanShopify(row.draft_snapshot ?? row.snapshot) :
+          row.snapshot.domain || !isPilotId(row.source_id) ? scanWooProduct(productDomain(row.snapshot),row.source_id) : scanRedback(row.source_id), publicationStates([id]), readDraft({ id }),
     ]);
     if (!product || !channelProduct) {
       throw new Error("לא ניתן לאמת את הקישור בין המוצר לספק.");
@@ -189,8 +198,10 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean, onSto
     const live = channelProduct.status === "ACTIVE" && channelProduct.onSite;
     if (!publish && !live) {
       await savePreview(fresh);
-      return { live: false, handle: channelProduct.handle };
+      return { live: false, handle: channelProduct.handle, pricesChanged: false };
     }
+    let priceRow = row;
+    let priceProduct = product;
     if (!live) {
       if (!["ACTIVE","DRAFT"].includes(channelProduct.status)) throw new Error("מצב המוצר אינו מאפשר פרסום.");
       if (channelProduct.status === "DRAFT" && (channelProduct.otherChannels.pageInfo.hasNextPage ||
@@ -201,6 +212,8 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean, onSto
       const repaired = await repairImportedSalePrices(row, product, token);
       const branded = await repairMissingDraftBrand({ ...row, draft_snapshot: repaired.snapshot ?? null }, repaired.product, token, fresh);
       verifyDraft(branded.product, branded.snapshot ?? row.snapshot, row.collection_ids, false);
+      priceRow = { ...row, draft_snapshot: branded.snapshot ?? null };
+      priceProduct = branded.product;
     }
     const domain = productDomain(row.snapshot);
     if (onStockApplied && live) await recoverStockUpdate(domain, row.source_id, product, onStockApplied);
@@ -219,7 +232,9 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean, onSto
     await verifyOnSite(plan);
     if (plan.some(item => item.changed)) onStockApplied?.();
     if (event) await finishStockUpdate(domain, event, true);
+    const pricesChanged = await syncSupplierPrices(priceRow, token, priceProduct, fresh);
+    if (pricesChanged) onStockApplied?.();
     await savePreview(fresh);
-    return { live: true, handle: channelProduct.handle };
+    return { live: true, handle: channelProduct.handle, pricesChanged };
   });
 }

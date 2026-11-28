@@ -65,13 +65,25 @@ export async function pendingCount(domain: string) {
   return Number(res.headers.get("content-range")?.split("/").pop()) || 0;
 }
 export async function countCatalogPreviews(domain: string, categories: string[]) {
+  return countPreviews(domain, { review_state: "eq.known",
+    ...(categories.length ? { category_ids: "ov.{" + categories.join(",") + "}" } : {}) });
+}
+async function countPreviews(domain: string, filters: Record<string, string>) {
   const response = await supplierResponse("ahim_supplier_previews", "HEAD", {
-    ...scope(supplierKey(domain)), review_state: "eq.known", select: "source_id", limit: "1",
-    ...(categories.length ? { category_ids: "ov.{" + categories.join(",") + "}" } : {}),
+    ...scope(supplierKey(domain)), ...filters, select: "source_id", limit: "1",
   }, undefined, "count=exact");
   const total = response.headers.get("content-range")?.split("/").pop();
   if (!total || !/^\d+$/.test(total)) throw new Error("לא ניתן היה לספור את מוצרי הקטלוג.");
   return Number(total);
+}
+export async function countLinkedProgress(domain: string, cursor: string) {
+  // Match the worker's text ordering, including products checked with a recorded issue.
+  const linked = { shopify_product_id: "not.is.null" };
+  const [checked, remaining] = await Promise.all([
+    cursor ? countPreviews(domain, { ...linked, source_id: "lte." + cursor }) : 0,
+    countPreviews(domain, { ...linked, ...(cursor && { source_id: "gt." + cursor }) }),
+  ]);
+  return { checked, total: checked + remaining };
 }
 export async function ignoreReview(domain: string, id: string) {
   const rows = await request("PATCH", { ...scope(supplierKey(domain)), source_id: "eq." + id, review_state: "eq.pending",
@@ -247,7 +259,7 @@ export async function saveCorrectedDraftBrand(row: Preview, token: string, snaps
 }
 
 // Serialize publication and stock refresh for this supplier product across server instances.
-export async function withLinkedProductLock<T>(row: Preview, run: (token: string) => Promise<T>) {
+export async function withLinkedProductLock<T>(row: Preview, run: (token: string, locked: Preview) => Promise<T>) {
   if (!row.shopify_product_id) throw new Error("יש לייבא טיוטה לפני הפרסום.");
   const token = randomUUID();
   const filter = {
@@ -268,7 +280,7 @@ export async function withLinkedProductLock<T>(row: Preview, run: (token: string
   );
   if (!claimed.length) throw new Error("המוצר מתעדכן או שהסריקה השתנתה. רעננו ונסו שוב.");
   try {
-    return await run(token);
+    return await run(token, claimed[0]);
   } finally {
     await request(
       "PATCH",
