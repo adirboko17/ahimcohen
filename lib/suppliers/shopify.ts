@@ -6,7 +6,7 @@ import { shopDomain } from "@/lib/shopify/config";
 import { type SupplierProduct } from "./redback";
 import { reserveDraft, saveCorrectedDraftBrand, saveCorrectedDraftPrices, saveDraftId, saveVerification, type Preview } from "./storage";
 
-import { originalPriceSnapshot, productBrand, productDomain, supplierImportExcluded, supplierKey } from "./catalog-model";
+import { originalPriceSnapshot, pricedProduct, productBrand, productDomain, supplierImportExcluded, supplierKey } from "./catalog-model";
 import { publicBytes } from "./public-source";
 import { detectSupplierBrand } from "./brand";
 
@@ -137,8 +137,14 @@ async function shopifyImage(product: SupplierProduct, url: string, index: number
     originalSource,
     filename: prefix + "." + extension,
     contentType: "IMAGE",
-    alt: `${product.title} · תמונה ${index + 1}`,
+    alt: supplierImageAlt(product, url, index),
   };
+}
+
+function supplierImageAlt(p: SupplierProduct, url: string, index: number) {
+  const gallery = Object.entries(p.workerFamily?.galleries ?? {}).find(([, images]) => images.includes(url));
+  if (gallery) return p.title.split(" · דגם ")[0] + " - " + gallery[0] + " · תמונה " + (gallery[1].indexOf(url) + 1);
+  return p.title + " · תמונה " + (index + 1);
 }
 
 const meta = (key: string, value: string) => ({
@@ -269,10 +275,41 @@ async function completeDraftConnection<T>(
   }
 }
 
-export async function importDraft(row: Preview, collectionIds: string[], preview = row.snapshot) {
+export async function importDraft(row: Preview, collectionIds: string[], preview = row.snapshot, percent?: number) {
   if (row.review_state === "ignored") throw new Error(supplierImportExcluded);
   if (row.scan_error && !row.shopify_product_id) throw new Error(row.scan_error);
   let p = preview;
+  if (!row.shopify_product_id && /^(www\.)?worker\.co\.il$/.test(productDomain(preview))) {
+    const { previews, getPreview, savePreview } = await import("./storage");
+    if (!p.workerFamily) {
+      const { getSite } = await import("./sites");
+      const { readShopifyProduct } = await import("./shopify-source");
+      const { sourceReader } = await import("./public-source");
+      const site = await getSite(productDomain(p));
+      if (site.categories.some(c => c.handle?.startsWith("sibling-c-") && row.category_ids.includes(c.id))) {
+        const family = await readShopifyProduct(await sourceReader(site.domain),site.domain,p.id,site.currency!,[],site.categories);
+        if (family.workerFamily) {
+          const anchor = await getPreview(site.domain,family.id);
+          if (anchor?.shopify_product_id || anchor?.review_state === "ignored" || anchor?.import_token)
+            throw new Error("הדגם כבר מקושר, מוחרג או בתהליך ייבוא.");
+          if (anchor && anchor.source_id !== row.source_id && (anchor.manual_price !== row.manual_price ||
+              anchor.collection_ids.length && !anchor.collection_ids.every(id => collectionIds.includes(id))))
+            throw new Error("לצבע הראשי יש מחיר או שיוך שונים. יש לבחור את הדגם המאוחד בקטלוג.");
+          await savePreview(family);
+          const updated = await getPreview(site.domain,family.id);
+          if (!updated || updated.shopify_product_id || updated.review_state === "ignored" || updated.scan_error)
+            throw new Error("מצב הדגם השתנה בזמן הייבוא. רעננו את הקטלוג.");
+          p = pricedProduct({...family,brand:preview.brand},percent ?? site.percent,row.manual_price);
+          row = updated;
+        }
+      }
+    }
+    if (p.workerFamily) {
+      const linked = await previews(productDomain(p), { source_id: "in.(" + p.workerFamily.members.join(",") + ")",
+        shopify_product_id: "not.is.null", select: "source_id", limit: "1" });
+      if (linked.length) throw new Error("לדגם כבר קיים מוצר מקושר בחנות.");
+    }
+  }
   const collections = await manualCollections();
   if (!collectionIds.length || collectionIds.some((id) => !collections.some((c) => c.id === id)))
     throw new Error("יש לבחור אוסף ידני קיים.");
@@ -312,6 +349,7 @@ export async function importDraft(row: Preview, collectionIds: string[], preview
   return {
     url: `https://${shopDomain()}/admin/products/${draft.id.split("/").pop()}`,
     id: draft.id,
+    sourceId: row.source_id,
     images: draft.media.nodes.length,
     variants: draft.variants.nodes.length,
   };
@@ -406,7 +444,7 @@ export function verifyDraft(
   const media = draft.media.nodes;
   if (
     media.length !== p.images.length ||
-    p.images.some((_, i) => !media.some((m) => m.alt === `${p.title} · תמונה ${i + 1}`)) ||
+    p.images.some((url, i) => !media.some((m) => m.alt === supplierImageAlt(p, url, i))) ||
     media.some((m) => m.status !== "READY" || !m.image?.url)
   ) {
     throw new Error("הטיוטה נשמרה. יש לבדוק שוב את קליטת התמונות בשופיפיי.");
@@ -414,7 +452,7 @@ export function verifyDraft(
   if (draft.variants.nodes.length !== p.variants.length) throw new Error("מספר הווריאציות בטיוטה שונה מהמקור.");
   for (const v of p.variants) {
     const result = draft.variants.nodes.find((item) => item.source?.value === v.id);
-    const alt = `${p.title} · תמונה ${p.images.indexOf(v.image) + 1}`;
+    const alt = supplierImageAlt(p, v.image, p.images.indexOf(v.image));
     const image = media.find((m) => m.alt === alt);
     if (
       !result ||

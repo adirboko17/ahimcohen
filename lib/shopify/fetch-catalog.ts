@@ -250,6 +250,11 @@ function toProduct(product: ShopifyProduct, collectionHandle: string): Product {
     .filter((amount) => amount > price);
   const images = product.images.map((image) => image.url);
   if (!images.length && product.featuredImage) images.push(product.featuredImage.url);
+  const grouped = product.workerModel;
+  const colorGalleries = grouped && Object.fromEntries(colors.map(color => {
+    const prefix = product.title.split(" · דגם ")[0] + " - " + color + " · תמונה ";
+    return [color, product.images.filter(image => image.altText?.startsWith(prefix)).map(image => image.url)];
+  }));
   return {
     id: product.handle,
     shopifyProductId: product.id,
@@ -263,7 +268,8 @@ function toProduct(product: ShopifyProduct, collectionHandle: string): Product {
     was: compare.length ? Math.max(...compare) : undefined,
     colors,
     sizes: sizes.length ? sizes : ["מידה אחת"],
-    sku: choices.find((choice) => choice.sku)?.sku,
+    sku: grouped ? undefined : choices.find((choice) => choice.sku)?.sku,
+    ...(colorGalleries && {colorGalleries}),
     brand: productBrand(product),
     imgs: images,
     desc: product.description.split(/\n+/).map((line) => line.trim()).filter(Boolean),

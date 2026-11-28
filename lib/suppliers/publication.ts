@@ -175,7 +175,7 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean, onSto
   return withLinkedProductLock(row, async token => {
     const id = row.shopify_product_id!;
     const [fresh, [channelProduct], product] = await Promise.all([
-      row.snapshot.platform === "shopify" ? rescanShopify(row.snapshot) :
+      row.snapshot.platform === "shopify" ? rescanShopify(row.draft_snapshot ?? row.snapshot) :
         row.snapshot.domain || !isPilotId(row.source_id) ? scanWooProduct(productDomain(row.snapshot),row.source_id) : scanRedback(row.source_id), publicationStates([id]), readDraft({ id }),
     ]);
     if (!product || !channelProduct) {

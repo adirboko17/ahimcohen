@@ -9,6 +9,8 @@ type PageInfo = { hasNextPage: boolean; endCursor: string | null };
 type Connection<T> = { nodes: T[]; pageInfo: PageInfo };
 type Money = { amount: string; currencyCode: string };
 const pageInfo = "pageInfo { hasNextPage endCursor }";
+export const isWorker = (domain: string) => /^(?:www\.)?worker\.co\.il$/i.test(domain);
+const workerGroupPattern = /^sibling-c-([a-z0-9_-]+)$/i;
 
 async function query(read: Reader, document: string, variables: Record<string, unknown>) {
   const { data } = await read("/api/2026-10/graphql.json", { query: document, variables });
@@ -111,8 +113,8 @@ export async function shopifyReviewImages(read: Reader, domain: string, ids: str
   return images;
 }
 
-export async function readShopifyProduct(read:Reader, domain:string, id:string, currency:string, categories:SourceCategory[],
-  sourceCategories?: SourceCategory[]):Promise<SupplierProduct> {
+async function readSingleProduct(read:Reader, domain:string, id:string, currency:string, categories:SourceCategory[],
+  sourceCategories?: SourceCategory[], firstPage?: Record<string, any>):Promise<SupplierProduct> {
   const variants: SupplierVariant[] = [], images = new Set<string>();
   const categoryIds = new Set(categories.map(c => c.id));
   let vc:string|null=null, ic:string|null=null, cc:string|null=null, getVariants=true, getImages=true, getCategories=!!sourceCategories;
@@ -123,10 +125,11 @@ export async function readShopifyProduct(read:Reader, domain:string, id:string, 
     return Number(money.amount);
   }
   do {
-    const {product:p} = await query(read,`query SupplierProduct($id:ID!, $variants:String, $images:String, $categories:String,
+    const p: Record<string, any> = firstPage ?? (await query(read,`query SupplierProduct($id:ID!, $variants:String, $images:String, $categories:String,
       $getVariants:Boolean!, $getImages:Boolean!, $getCategories:Boolean!){ product(id:$id){${productFields}
       collections(first:100,after:$categories) @include(if:$getCategories) {nodes{id} ${pageInfo}} } }`,
-      {id:"gid://shopify/Product/"+id,variants:vc,images:ic,categories:cc,getVariants,getImages,getCategories});
+      {id:"gid://shopify/Product/"+id,variants:vc,images:ic,categories:cc,getVariants,getImages,getCategories})).product;
+    firstPage = undefined;
     if (!p || numericId(p.id,"Product") !== id || p.requiresSellingPlan || !p.handle || !p.options?.length)
       throw new Error("זהות המוצר או אפשרות הרכישה לא אומתה.");
     if (getImages) {
@@ -172,7 +175,81 @@ export async function readShopifyProduct(read:Reader, domain:string, id:string, 
   result.images = [...images];
   return result;
 }
+export function groupWorkerProducts(handle: string, members: SupplierProduct[]) {
+  const model = workerGroupPattern.exec(handle)?.[1];
+  if (!model || !members.length) throw new Error("קבוצת הצבעים של Worker חסרה.");
+  const products = [...members].sort((a,b) => a.id.length - b.id.length || a.id.localeCompare(b.id));
+  const first = products[0];
+  const galleries: Record<string, string[]> = {};
+  const variants: SupplierVariant[] = [];
+  const axes = (p: SupplierProduct) => Object.keys(p.variants[0].options).filter(k => k !== "Title").sort();
+  const names = axes(first);
+  let title = "";
+  for (const p of products) {
+    const match = /^(.*)\s+[-–—]\s+(.+)$/.exec(p.title);
+    if (!match || (title && title !== match[1].trim()) || p.brand !== first.brand ||
+        p.currency !== first.currency || JSON.stringify(axes(p)) !== JSON.stringify(names) ||
+        Object.hasOwn(galleries, match[2].trim()) || names.some(k => /colou?r|צבע/i.test(k))) {
+      throw new Error("לא ניתן לזהות באופן חד־משמעי את הצבעים והאפשרויות בדגם " + model);
+    }
+    title = match[1].trim();
+    const color = match[2].trim();
+    galleries[color] = p.images;
+    for (const v of p.variants) {
+      if (v.options.Title && v.options.Title !== "Default Title") throw new Error("אפשרות מקור לא מוכרת בדגם " + model);
+      variants.push({...v, options: { "צבע": color, ...Object.fromEntries(names.map(k => [k, v.options[k]])) }});
+    }
+  }
+  if (new Set(variants.map(v => v.id)).size !== variants.length ||
+      new Set(variants.map(v => JSON.stringify(v.options))).size !== variants.length) throw new Error("וריאציה כפולה בדגם " + model);
+  return { ...first, title: title + " · דגם " + model, variants,
+    images: [...new Set(products.flatMap(p => p.images))], categoryIds: [...new Set(products.flatMap(p => p.categoryIds ?? []))],
+    category: [...new Set(products.flatMap(p => p.category.split(" · ")).filter(Boolean))].join(" · "),
+    attributes: ["צבע", ...names].map(name => ({name, values: [...new Set(variants.map(v => v.options[name]))]})),
+    workerFamily: {handle, members: products.map(p => p.id), galleries} };
+}
+
+async function readWorkerFamily(read: Reader, domain: string, id: string, currency: string, handle: string,
+  categories: SourceCategory[], sourceCategories?: SourceCategory[]) {
+  const members: SupplierProduct[] = [];
+  let after: string | null = null;
+  do {
+    const data = await query(read, `query WorkerColors($handle:String!,$after:String,$variants:String,$images:String,
+      $getVariants:Boolean!,$getImages:Boolean!){collection(handle:$handle){handle products(first:4,after:$after){
+        nodes{${productFields} collections(first:100){nodes{id} ${pageInfo}}} ${pageInfo}}}}`,
+      {handle, after, variants:null, images:null, getVariants:true, getImages:true});
+    if (data.collection?.handle !== handle) throw new Error("קבוצת הדגם חסרה באתר Worker.");
+    const page = data.collection.products;
+    after = nextCursor(page, after);
+    for (const node of page.nodes) members.push(await readSingleProduct(read, domain, numericId(node.id,"Product"), currency,
+      categories, sourceCategories, node));
+  } while (after);
+  if (!members.some(p => p.id === id)) throw new Error("הפריט אינו חבר בקבוצת הדגם של Worker.");
+  return groupWorkerProducts(handle, members);
+}
+
+const familiesByReader = new WeakMap<Reader, Map<string, SupplierProduct>>();
+
+export async function readShopifyProduct(read:Reader, domain:string, id:string, currency:string, categories:SourceCategory[],
+  sourceCategories?: SourceCategory[]) {
+  const cached = familiesByReader.get(read)?.get(id);
+  if (cached) return cached;
+  const p = await readSingleProduct(read, domain, id, currency, categories, sourceCategories);
+  const groups = isWorker(domain) ? sourceCategories?.filter(c => c.handle && workerGroupPattern.test(c.handle) && p.categoryIds?.includes(c.id)) : [];
+  if (groups && groups.length > 1) throw new Error("לפריט משויכים כמה דגמים ב־Worker.");
+  const handle = groups?.[0]?.handle;
+  if (!handle) return p;
+  const family = await readWorkerFamily(read,domain,id,currency,handle,[],sourceCategories);
+  const cache = familiesByReader.get(read) ?? new Map<string, SupplierProduct>();
+  for (const member of family.workerFamily.members) cache.set(member, family);
+  familiesByReader.set(read, cache);
+  return family;
+}
+
 export async function rescanShopify(p: SupplierProduct) {
-  const fresh=await readShopifyProduct(await sourceReader(p.domain!),p.domain!,p.id,p.currency!,[]);
+  const read = await sourceReader(p.domain!);
+  const fresh = p.workerFamily && isWorker(p.domain!) ? await readWorkerFamily(read,p.domain!,p.id,p.currency!,p.workerFamily.handle,[]) :
+    await readSingleProduct(read,p.domain!,p.id,p.currency!,[]);
+  if (p.workerFamily && fresh.id !== p.id) throw new Error("זהות המוצר הראשי של הדגם השתנתה.");
   return {...fresh,category:p.category,categoryIds:p.categoryIds};
 }

@@ -61,6 +61,7 @@ export type Product = {
   sku?: string;
   brand?: string;
   imgs?: string[];
+  colorGalleries?: Record<string, string[]>;
   best?: number;
   desc?: string[];
   specs?: [string, string][];
