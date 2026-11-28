@@ -26,6 +26,34 @@ test("a second writer cannot run Shopify side effects under another writer's lea
   assert.equal(executed, false);
 });
 
+test("only a confirmed user with server-assigned access to this shop gets an admin session", async () => {
+  const shop = "example.invalid";
+  let user = { email_confirmed_at: "2026-01-01", app_metadata: {}, user_metadata: { admin_shop_domain: shop } };
+  const session = { access_token: "verified", expires_in: 3600 };
+  const auth = {
+    signInWithPassword: async () => ({ data: { user, session } }),
+    getUser: async token => token === "verified" ? { data: { user } } : { data: { user: null }, error: {} },
+  };
+  const users = load("auth-user", {
+    "@supabase/supabase-js": { createClient: () => ({ auth }) },
+    "@/lib/customer-auth-config": { customerAuthConfig: () => ({ url: "https://example.invalid", key: "test" }) },
+    "@/lib/shopify/config": { shopDomain: () => shop },
+  });
+  const login = () => users.signInAdminUser("manager@example.invalid", "test");
+  assert.equal(await login(), null);
+  user.app_metadata.admin_shop_domain = "another.invalid";
+  assert.equal(await login(), null);
+  user.app_metadata.admin_shop_domain = shop;
+  assert.deepEqual(await login(), { token: "verified", maxAge: 3600 });
+  assert.equal(await users.isAdminUser("verified"), true);
+  assert.equal(await users.isAdminUser("invalid"), false);
+  delete user.app_metadata.admin_shop_domain;
+  assert.equal(await users.isAdminUser("verified"), false);
+  user.app_metadata.admin_shop_domain = shop;
+  user.email_confirmed_at = null;
+  assert.equal(await login(), null);
+});
+
 test("admin sessions, synchronized edits and banner uploads persist in Supabase", {
   skip: process.env.TEST_ADMIN_SUPABASE !== "1",
 }, async (t) => {
@@ -41,7 +69,7 @@ test("admin sessions, synchronized edits and banner uploads persist in Supabase"
   await insert(accounts, { email, salt, hash: scryptSync(password, Buffer.from(salt, "hex"), 64).toString("hex") });
   t.after(() => db.adminRequest(accounts, { method: "DELETE" }, rows));
   let cookie;
-  const session = () => load("access", { ...deps, "next/headers": {
+  const session = () => load("access", { ...deps, "./auth-user": {}, "next/headers": {
     headers: async () => new Headers({ "x-forwarded-proto": "https" }),
     cookies: async () => ({ set: (_name, value) => { cookie = value; }, get: () => ({ value: cookie }) }),
   } });

@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { cookies, headers } from "next/headers";
 import { shopDomain } from "@/lib/shopify/config";
 import { adminDatabase, adminRequest } from "./database";
+import { isAdminUser, signInAdminUser } from "./auth-user";
 
 type Credentials = { email: string; salt: string; hash: string; secret: string };
 const derive = promisify(scrypt);
@@ -24,6 +25,7 @@ function sign(value: string, secret: string) {
 
 export async function isAdmin() {
   const token = (await cookies()).get(cookieName)?.value;
+  if (token?.startsWith("auth.")) return isAdminUser(token.slice(5));
   if (!token || !/^\d+\.[\da-f]{32}\.[\da-f]{64}$/.test(token)) return false;
   const [end, nonce, signature] = token.split(".");
   if (Number(end) <= Date.now()) return false;
@@ -38,15 +40,24 @@ export async function signInAdmin(email: string, password: string) {
   const attempt = await adminRequest("/rest/v1/rpc/ahim_admin_login_attempt", { method: "POST", body: JSON.stringify({ shop }) });
   if (!(await attempt.json())) return "locked";
   if (email.length > 254 || password.length > 256) return "invalid";
-  const candidate = await derive(password, Buffer.from(account.salt, "hex"), 64) as Buffer;
-  if (!timingSafeEqual(candidate, Buffer.from(account.hash, "hex")) || email.trim().toLowerCase() !== account.email) {
-    return "invalid";
+  const address = email.trim().toLowerCase();
+  let token: string;
+  let maxAge = duration;
+  if (address === account.email) {
+    const candidate = await derive(password, Buffer.from(account.salt, "hex"), 64) as Buffer;
+    if (!timingSafeEqual(candidate, Buffer.from(account.hash, "hex"))) return "invalid";
+    const payload = `${Date.now() + duration * 1000}.${randomBytes(16).toString("hex")}`;
+    token = `${payload}.${sign(payload, account.secret).toString("hex")}`;
+  } else {
+    const session = await signInAdminUser(address, password);
+    if (!session) return "invalid";
+    token = "auth." + session.token;
+    maxAge = Math.min(duration, session.maxAge);
   }
   await adminRequest(accountPath, { method: "PATCH", body: JSON.stringify({ attempts: 0 }) }, { shop_domain: "eq." + shop });
-  const payload = `${Date.now() + duration * 1000}.${randomBytes(16).toString("hex")}`;
   const secure = (await headers()).get("x-forwarded-proto") === "https";
-  (await cookies()).set(cookieName, `${payload}.${sign(payload, account.secret).toString("hex")}`, {
-    httpOnly: true, sameSite: "strict", secure, maxAge: duration, path: "/admin",
+  (await cookies()).set(cookieName, token, {
+    httpOnly: true, sameSite: "strict", secure, maxAge, path: "/admin",
   });
   return "";
 }
