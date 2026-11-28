@@ -46,9 +46,9 @@ function identifierVar(metafields: boolean) {
 const PRODUCT_COLLECTION_PAGE = `pageInfo { hasNextPage endCursor } nodes { handle }`;
 
 // A supplier import supports up to 250 images and variants per product.
-export const WORKER_MODEL_MEDIA_QUERY = `query WorkerModelMedia($id:ID!){
-  product(id:$id){images(first:250){nodes{${IMAGE}} pageInfo{hasNextPage}}
-    variants(first:250){nodes{${variantFields(false,false)}} pageInfo{hasNextPage}}}}`;
+export const WORKER_MODEL_MEDIA_QUERY = `query WorkerModelMedia($id:ID!,$images:Boolean!,$variants:Boolean!){
+  product(id:$id){images(first:250) @include(if:$images){nodes{${IMAGE}} pageInfo{hasNextPage}}
+    variants(first:250) @include(if:$variants){nodes{${variantFields(false,false)}} pageInfo{hasNextPage}}}}`;
 
 export const PRODUCT_COLLECTIONS_QUERY = `query ProductCollections($id: ID!, $after: String) {
   product(id: $id) {

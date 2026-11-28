@@ -762,6 +762,10 @@ div.admin-product-suggestions { padding: 14px; color: var(--muted); }
 .supplier-monitor-clock {width:fit-content;font:750 clamp(25px,3vw,34px)/1.15 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums;letter-spacing:.015em;color:#302611}
 .supplier-monitor-countdown time {margin-inline-start:auto;color:#625b45;font-size:12px}
 .supplier-monitor-progress progress {display:block;flex-basis:100%;width:100%;height:8px;accent-color:#9b700b}
+.supplier-monitor-progress>strong {flex:1 1 auto;font-size:14px}
+.supplier-monitor-percent {font-size:16px;font-weight:750;font-variant-numeric:tabular-nums}
+.supplier-monitor-progress>span {flex-basis:100%;font-variant-numeric:tabular-nums}
+.supplier-monitor-progress>small {color:#625b45;font-size:12px}
 .supplier-site-monitor .supplier-monitor-last {font-size:12px;line-height:1.4}
 .supplier-monitor-settings {border-block-start:1px solid var(--admin-border);padding-block-start:8px}
 .supplier-monitor-settings summary {display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none;font-size:13px;font-weight:700}

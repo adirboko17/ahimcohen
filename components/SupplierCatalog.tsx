@@ -15,6 +15,7 @@ import {
   indexCollectionProgress,
   indexCollectionTotal,
   monitorIntervals,
+  monitorStageProgress,
   pullProgress,
   supplierUrl,
   type Site,
@@ -77,7 +78,7 @@ export function RemoveSupplier({ domain, pulling }: { domain: string; pulling: b
     </div>
   );
 }
-type PullStatus = Pick<Site, "phase" | "state" | "pull_checked" | "pull_total" | "pull_started_at" | "pull_sampled_at" | "attempts" | "cursor_page" | "page_count" | "pull_all" | "index_group" | "platform"> &
+type PullStatus = Pick<Site, "run_kind" | "phase" | "state" | "pull_checked" | "pull_total" | "pull_started_at" | "pull_sampled_at" | "attempts" | "cursor_page" | "page_count" | "pull_all" | "index_group" | "platform"> &
   (Pick<Site, "categories" | "selection"> | { indexCollections: number });
 
 function estimatedTime(seconds: number | null, step: string) {
@@ -148,15 +149,30 @@ function MonitorCountdown({ next }: { next: string }) {
 }
 
 function MonitorProgress({ progress }: { progress: PullStatus }) {
-  const { catalog, index } = usePullTiming(progress);
-  const detail = progress.attempts > 0 && progress.state === "queued" ? "ממתין לניסיון חוזר" :
-    progress.phase === "linked" ? "בודק זמינות של מוצרים מקושרים" :
-    index ? [index.title, index.count, index.found, index.time].filter(Boolean).join(" · ") :
-    progress.pull_total === null ? `נבדקו ${progress.pull_checked} מוצרים` :
-    `נבדקו ${progress.pull_checked} מתוך ${progress.pull_total} מוצרים`;
+  const [baseline, setBaseline] = useState<PullSample | null>(null);
+  const collections = "indexCollections" in progress ? progress.indexCollections : indexCollectionTotal(progress);
+  const { checked, total, percent, secondsLeft, sampledAt } = monitorStageProgress(progress, collections, baseline);
+  useEffect(() => {
+    if (progress.phase !== "linked" && Number.isFinite(sampledAt) && (!baseline || checked < baseline.checked))
+      setBaseline({ checked, sampledAt });
+  }, [progress.phase, baseline, checked, sampledAt]);
+  const indexing = progress.phase === "index";
+  const stage = indexing ? "איתור מוצרים" : progress.phase === "linked" ? "בדיקת מוצרים מקושרים" : "סריקת הקטלוג";
+  const fmt = (n: number) => n.toLocaleString("he-IL");
+  const unit = indexing ? "אוספים" : "מוצרים";
+  const count = total !== null ? `נבדקו ${fmt(checked)} מתוך ${fmt(total)} ${unit}` :
+    indexing ? `אותרו ${fmt(progress.pull_total ?? 0)} מוצרים` :
+      progress.phase === "linked" ? "ספירת המוצרים אינה זמינה כרגע" : `נבדקו ${fmt(checked)} מוצרים`;
+  const time = progress.attempts > 0 && progress.state === "queued" ? "ממתין לניסיון חוזר" :
+    total !== null && checked >= total ? "השלב הסתיים" :
+    total === null ? "הזמן יוערך כשמספר המוצרים יהיה ידוע" :
+    estimatedTime(secondsLeft, "השלב") || "אומדן הזמן יופיע אחרי מדידת הקצב";
   return <div className="supplier-monitor-progress">
-    <span>{detail}</span>
-    <progress aria-label="התקדמות בדיקת הספק" max={100} value={index?.percent ?? (progress.phase === "catalog" ? catalog.percent ?? undefined : undefined)} />
+    <strong>{stage}</strong>
+    {percent !== null && <bdi className="supplier-monitor-percent">{percent}%</bdi>}
+    {percent !== null && <progress aria-label={stage} max={total!} value={checked} aria-valuetext={count} />}
+    <span>{count}</span>
+    <small>{time}</small>
   </div>;
 }
 
@@ -173,7 +189,7 @@ export function MonitorSettings({ domain, hours, ready, last, next, fullCatalog,
         {progress ? "בבדיקה" : monitorFrequency(hours)}
       </span>
     </header>
-    {progress ? <MonitorProgress progress={progress} /> :
+    {progress ? <MonitorProgress key={progress.pull_started_at + progress.phase} progress={progress} /> :
       hours > 0 && next ? <MonitorCountdown key={next} next={next} /> : null}
     {last && <small className="supplier-monitor-last">בדיקה אחרונה · <time dateTime={last}>{monitorDate.format(new Date(last))}</time></small>}
     <details className="supplier-monitor-settings">
@@ -225,6 +241,10 @@ export function RefreshWhileBusy({ active, interval = 4000, nextAt }: { active: 
 }
 
 export function PullProgress({ site }: { site: PullStatus }) {
+  if (site.run_kind === "monitor") return <MonitorProgress key={site.pull_started_at + site.phase} progress={site} />;
+  return <CatalogPullProgress site={site} />;
+}
+function CatalogPullProgress({ site }: { site: PullStatus }) {
   const { catalog, index } = usePullTiming(site);
   if (site.phase === "linked" || site.phase === "index") {
     const retry = site.attempts > 0 && site.state === "queued";
@@ -508,7 +528,7 @@ function SupplierPricing({site}:{site:Site}) {
   return <form className="supplier-pricing" onSubmit={e=>{
     e.preventDefault();void action.run("percent",new FormData(e.currentTarget));
   }}>
-    <small>השינוי חל בייבוא הבא. מחיר ידני למוצר מקבל עדיפות.</small>
+    <small>האחוז חל בייבוא וכשמחיר הספק הרגיל משתנה בסריקה. מחירים ידניים ועריכות מחיר ב־Shopify נשמרים.</small>
     <div className="supplier-pricing-controls">
       <label htmlFor="supplier-percent">שינוי באחוזים</label>
       <div className="supplier-percent-field"><input id="supplier-percent" name="value" type="number" dir="ltr"

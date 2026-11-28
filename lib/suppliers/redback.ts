@@ -18,6 +18,9 @@ export type SupplierVariant = {
   available: boolean;
   price: number;
   regular: number;
+  // In an approved import snapshot these track the source price and merchant overrides.
+  supplierRegular?: number;
+  keepShopifyPrice?: boolean;
   image: string;
 };
 export type SupplierProduct = {

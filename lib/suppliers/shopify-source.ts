@@ -175,7 +175,7 @@ async function readSingleProduct(read:Reader, domain:string, id:string, currency
   result.images = [...images];
   return result;
 }
-export function groupWorkerProducts(handle: string, members: SupplierProduct[]) {
+export function groupWorkerProducts(handle: string, members: SupplierProduct[], swatches = new Map<string,string>()) {
   const model = workerGroupPattern.exec(handle)?.[1];
   if (!model || !members.length) throw new Error("קבוצת הצבעים של Worker חסרה.");
   const products = [...members].sort((a,b) => a.id.length - b.id.length || a.id.localeCompare(b.id));
@@ -187,13 +187,13 @@ export function groupWorkerProducts(handle: string, members: SupplierProduct[]) 
   let title = "";
   for (const p of products) {
     const match = /^(.*)\s+[-–—]\s+(.+)$/.exec(p.title);
-    if (!match || (title && title !== match[1].trim()) || p.brand !== first.brand ||
+    const color = match?.[2].trim() || swatches.get(p.id);
+    if (!color || p.brand !== first.brand ||
         p.currency !== first.currency || JSON.stringify(axes(p)) !== JSON.stringify(names) ||
-        Object.hasOwn(galleries, match[2].trim()) || names.some(k => /colou?r|צבע/i.test(k))) {
+        Object.hasOwn(galleries, color) || names.some(k => /colou?r|צבע/i.test(k))) {
       throw new Error("לא ניתן לזהות באופן חד־משמעי את הצבעים והאפשרויות בדגם " + model);
     }
-    title = match[1].trim();
-    const color = match[2].trim();
+    title ||= match?.[1].trim() || p.title.replace(color, "").replace(/\s+/g," ").trim();
     galleries[color] = p.images;
     for (const v of p.variants) {
       if (v.options.Title && v.options.Title !== "Default Title") throw new Error("אפשרות מקור לא מוכרת בדגם " + model);
@@ -225,7 +225,20 @@ async function readWorkerFamily(read: Reader, domain: string, id: string, curren
       categories, sourceCategories, node));
   } while (after);
   if (!members.some(p => p.id === id)) throw new Error("הפריט אינו חבר בקבוצת הדגם של Worker.");
-  return groupWorkerProducts(handle, members);
+  const swatches = new Map<string,string>();
+  if (members.every(p => !/\s+[-–—]\s+/.test(p.title))) {
+    const { HEX } = await import("../colors");
+    const stems = new Set<string>();
+    for (const p of members) {
+      const words = p.title.trim().split(/\s+/);
+      const colors = words.filter(word => Object.hasOwn(HEX, word));
+      if (colors.length !== 1) break;
+      swatches.set(p.id,colors[0]);
+      stems.add(words.filter(word => word !== colors[0]).join(" "));
+    }
+    if (stems.size !== 1 || swatches.size !== members.length) swatches.clear();
+  }
+  return groupWorkerProducts(handle, members, swatches);
 }
 
 const familiesByReader = new WeakMap<Reader, Map<string, SupplierProduct>>();

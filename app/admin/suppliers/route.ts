@@ -268,14 +268,14 @@ export async function POST(request: Request) {
         }
         product = linked;
       }
-      const { live } = await refreshLinkedProduct(product, action === "publish");
+      const { live, pricesChanged } = await refreshLinkedProduct(product, action === "publish");
       revalidateTag(supplierCategoryReviewTag);
       if (live) revalidateTag("shop-catalog");
       if (action === "publish" && !live) throw new Error("פרסום המוצר באתר טרם אומת.");
       const message = live
         ? action === "publish"
           ? "המוצר פורסם באתר וזמינות הווריאציות אומתה."
-          : "זמינות הווריאציות באתר עודכנה ואומתה."
+          : pricesChanged ? "הזמינות נבדקה ומחירי הווריאציות עודכנו לפי מחיר הספק הרגיל." : "זמינות הווריאציות באתר עודכנה ואומתה."
         : "הסריקה הושלמה.";
       return Response.json({ message });
     }

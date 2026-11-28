@@ -6,7 +6,7 @@ import { SupplierPreview } from "@/components/SupplierPreview";
 import { SupplierMonitorReports } from "@/components/SupplierMonitorReports";
 import { AddSupplier, CatalogList, CategorySetup, PullProgress, RefreshWhileBusy, RemoveSupplier } from "@/components/SupplierCatalog";
 import { shopDomain } from "@/lib/shopify/config";
-import { getPreview, pendingCount, previews } from "@/lib/suppliers/storage";
+import { countLinkedProgress, getPreview, pendingCount, previews } from "@/lib/suppliers/storage";
 import { MonitorSettings, IgnoreSuggestion } from "@/components/SupplierCatalog";
 import { publicationStates } from "@/lib/suppliers/publication";
 import { load } from "cheerio";
@@ -14,6 +14,7 @@ import { getSite, listSites } from "@/lib/suppliers/sites";
 import {
   indexCollectionTotal,
   supplierUrl,
+  type Site,
 } from "@/lib/suppliers/catalog-model";
 import { prices, readCatalogBatch } from "@/lib/suppliers/catalog-batch";
 import { hasActiveImports } from "@/lib/suppliers/import-queue";
@@ -29,6 +30,15 @@ import { outdoorFootwear } from "@/lib/category-placement";
 import { isOutdoorFootwear, outdoorFootwearCollection } from "@/lib/suppliers/category-matching";
 
 type Params = { site?: string; view?: string; cat?: string; page?: string; item?: string; status?: string };
+async function monitorDisplay(site: Site): Promise<Site> {
+  if (site.run_kind !== "monitor" || site.phase !== "linked" || !["queued", "running"].includes(site.state)) return site;
+  try {
+    const { checked, total } = await countLinkedProgress(site.domain, site.linked_cursor);
+    return { ...site, pull_checked: checked, pull_total: total, pull_sampled_at: new Date().toISOString() };
+  } catch {
+    return { ...site, pull_total: null };
+  }
+}
 export async function Suppliers({ params = {} }: { params?: Params } = {}) {
   try {
     return await content(params);
@@ -50,15 +60,16 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
       </>
     );
   if (!domain) {
-    const sites = await listSites();
+    const rows = await listSites();
+    const [sites, counts, stockCounts] = await Promise.all([
+      Promise.all(rows.map(monitorDisplay)),
+      Promise.all(rows.map(site => pendingCount(site.domain))),
+      rows.length ? stockUpdateCounts().catch(() => null) : new Map<string, number>(),
+    ]);
     const activeRun = sites.some(site => site.state === "queued" || site.state === "running");
     const monitoring = sites.filter(site => site.monitor_hours > 0);
     const nextAt = Math.min(...monitoring
       .map(site => Date.parse(site.next_monitor_at ?? "")).filter(Number.isFinite));
-    const [counts, stockCounts] = await Promise.all([
-      Promise.all(sites.map(site => pendingCount(site.domain))),
-      sites.length ? stockUpdateCounts().catch(() => null) : new Map<string, number>(),
-    ]);
     return (
       <>
         <RefreshWhileBusy active={activeRun || monitoring.length > 0 || counts.some(Boolean)}
@@ -66,7 +77,7 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
         <SupplierDirectory entries={sites.map((site, i) => {
           const busy = site.state === "queued" || site.state === "running";
           const progress = busy ? {
-            phase: site.phase, state: site.state, pull_checked: site.pull_checked, pull_total: site.pull_total,
+            phase: site.phase, state: site.state, run_kind: site.run_kind, pull_checked: site.pull_checked, pull_total: site.pull_total,
             pull_started_at: site.pull_started_at, pull_sampled_at: site.pull_sampled_at,
             attempts: site.attempts, cursor_page: site.cursor_page, page_count: site.page_count,
             pull_all: site.pull_all, index_group: site.index_group,
@@ -137,13 +148,14 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
     </section>;
   }
   if (view === "setup") {
-    const collections = (await readSupplierReviewCollections()).filter(collection => collection.manual);
+    const [allCollections, display] = await Promise.all([readSupplierReviewCollections(), monitorDisplay(site)]);
+    const collections = allCollections.filter(collection => collection.manual);
     return (
       <>
         <div className="admin-section-heading">{home}{heading}</div>
         <CategorySetup
           key={site.domain + site.discovered_at + cat}
-          site={site}
+          site={display}
           collections={collections}
           initialSearch={site.categories.find(category => category.id === cat)?.name}
         />
@@ -199,15 +211,16 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
   }
   const requestedPage = Number(pageParam);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
-  const [initial, importing, located] = await Promise.all([
+  const [initial, importing, located, display] = await Promise.all([
     readCatalogBatch(site, cat, 1, importedOnly, defaultBrand),
     importedOnly ? hasActiveImports(site.domain) : false,
     importedOnly ? null : readLocatedCatalogBatch(site, cat, 1).catch(() => null),
+    monitorDisplay(site),
   ]);
   return (
       <CatalogList
         key={domain + ":" + cat + ":" + page + ":" + importedOnly}
-        site={{...site, issues:Array.from(new Map(site.issues.map(i=>[i.id,{...i,title:load(i.title,null,false).text()}])).values())}}
+        site={{...display, issues:Array.from(new Map(site.issues.map(i=>[i.id,{...i,title:load(i.title,null,false).text()}])).values())}}
         initial={initial}
         located={located}
         cat={cat}
