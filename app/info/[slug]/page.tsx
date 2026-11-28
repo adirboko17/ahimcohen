@@ -27,9 +27,10 @@ export default async function Page({ params }: Props) {
       <div className="prose">
         {slug === "terms" && <section id="cancellation" className="legal-cancellation">
           <h2>מסירת הודעת ביטול עסקה</h2>
-          <p>אפשר לשלוח הודעה בטופס המקוון של החנות. כתבו בנושא ״ביטול עסקה״ ובגוף ההודעה את שמכם ומספר הזהות. אם יש ברשותכם מספר הזמנה, הוספתו תעזור לאתר אותה. אין לצרף צילום תעודה או פרטי כרטיס אשראי.</p>
-          <p><a href="https://ahim-cohenn.myshopify.com/pages/contact#contact_form">פתיחת טופס מקוון לשליחת הודעת ביטול</a></p>
-          <p>אפשר גם <a href="mailto:Hazmanot@ahim-cohen.co.il?subject=ביטול%20עסקה">לשלוח הודעת ביטול בדוא״ל</a>, להתקשר ל־<a href="tel:086233803"><bdi>08-6233803</bdi></a>, לפנות בעל פה בחנות או לשלוח דואר רשום להאחים כהן, הפועלים 20, באר שבע.</p>
+          <p><a className="btn btn-yellow btn-lg" href="tel:+97286233803">חייגו לחנות לביטול עסקה <bdi>08-6233803</bdi></a></p>
+          <p>בשיחה מסרו את שמכם ואת מספר הזהות שלכם. אם מספר ההזמנה בהישג יד, הוא יעזור לנו לאתר את הרכישה.</p>
+          <p>אפשר גם <a href="mailto:Hazmanot@ahim-cohen.co.il?subject=ביטול%20עסקה">לשלוח הודעת ביטול בדוא״ל ל־<bdi>Hazmanot@ahim-cohen.co.il</bdi></a>. ציינו בהודעה את שמכם ואת מספר הזהות שלכם. אין לצרף צילום תעודה או פרטי כרטיס אשראי.</p>
+          <p>אפשר למסור הודעת ביטול גם בעל פה בחנות או בדואר רשום להאחים כהן, הפועלים 20, באר שבע.</p>
         </section>}
         {page.blocks.map((b) => (
           <section key={b.h}>
