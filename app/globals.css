@@ -1505,7 +1505,7 @@ body:has(.business-page) .site-footer { margin-top: 48px; }
 .foot-cols button:hover, .foot-cols a:hover { color: #fff; }
 .foot-cols .col { display: flex; flex-direction: column; gap: 10px; }
 .foot-bottom { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: #8a8a86; border-top: 1px solid #2a2a2a; padding-top: 20px; }
-.logo-inv { height: 30px; width: auto; filter: invert(1); }
+.logo-inv { display: block; align-self: flex-start; width: min(100%, 190px); height: auto; filter: invert(1); }
 
 .tabbar {
   position: fixed; bottom: 0; right: 0; left: 0; z-index: 45; background: #fff; border-top: 1px solid var(--line);
