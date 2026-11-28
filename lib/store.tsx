@@ -213,7 +213,7 @@ export function StoreProvider({ children, customerAuth }: { children: React.Reac
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeAll();
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog:modal")) closeAll();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

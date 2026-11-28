@@ -17,6 +17,7 @@ import { useScrollLock, useStore } from "@/lib/store";
 import { IconBack, IconBag, IconCase, IconCheck, IconFwd, IconGrid, IconLock, IconPin, IconSearch, IconTruck, IconUser } from "./icons";
 import { CartContents } from "./CartContents";
 import { CheckoutButton } from "./CheckoutButton";
+import { useStoreDialog } from "@/lib/use-store-dialog";
 
 export function Overlays() {
   const [paying, setPaying] = useState(false);
@@ -25,6 +26,7 @@ export function Overlays() {
   const [searchPresent, setSearchPresent] = useState(false);
   const [drawerPresent, setDrawerPresent] = useState(false);
   const drawerOpen = s.cartOpen || s.menuOpen;
+  useStoreDialog(s.searchOpen ? ".search-modal" : s.menuOpen ? ".drawer.menu" : s.cartOpen ? ".drawer.cart" : s.sheet === "quick" ? ".quick-sheet" : null);
   useEffect(() => {
     if (drawerOpen) {
       setDrawerPresent(true);
@@ -65,7 +67,7 @@ export function Overlays() {
   return (
     <>
       <div className={`backdrop ${open ? "on" : ""}`} onClick={s.closeAll} />
-      <aside className={`drawer cart ${s.cartOpen ? "on" : ""}`} aria-label="סל הקניות" aria-hidden={!s.cartOpen} inert={!s.cartOpen}>
+      <aside className={`drawer cart ${s.cartOpen ? "on" : ""}`} role="dialog" aria-modal={s.cartOpen || undefined} tabIndex={-1} aria-label="סל הקניות" aria-hidden={!s.cartOpen} inert={!s.cartOpen}>
         <div className="drawer-h cart-header">
           <div className="cart-title">
             <span className="cart-eyebrow">COHEN BROTHERS / בדרך אליכם</span>
@@ -116,7 +118,7 @@ export function Overlays() {
         )}
       </aside>
 
-      <aside className={`drawer menu ${s.menuOpen ? "on" : ""}`} aria-label="תפריט" aria-hidden={!s.menuOpen} inert={!s.menuOpen}>
+      <aside className={`drawer menu ${s.menuOpen ? "on" : ""}`} role="dialog" aria-modal={s.menuOpen || undefined} tabIndex={-1} aria-label="תפריט" aria-hidden={!s.menuOpen} inert={!s.menuOpen}>
         <div className="drawer-h menu-header">
           {!s.menuCat ? (
             <img src="/logo.avif" alt="Cohen Brothers" className="menu-logo" />
@@ -208,7 +210,7 @@ function QuickSheet() {
   const selectedSize = sizes.find((option) => option.label === selectedLabel && option.available);
   const img = categoryProductImage(p, { colors: p.colors[s.qColor] ? [p.colors[s.qColor]] : [], sizes: selectedSize ? [selectedSize.value] : [], stock: false });
   return (
-    <section className="sheet quick-sheet" aria-label="הוספה מהירה">
+    <section className="sheet quick-sheet" role="dialog" aria-modal="true" tabIndex={-1} aria-label="הוספה מהירה">
       <div className="sheet-h">
         <span style={{ fontSize: 18, fontWeight: 800 }}>הוספה מהירה</span>
         <button className="x" onClick={s.closeAll} aria-label="סגירה">
@@ -294,6 +296,8 @@ function SearchModal({ closing, onExited }: { closing: boolean; onExited: () => 
     <div
       className={`search-modal${closing ? " is-closing" : ""}`}
       role="dialog"
+      aria-modal={!closing || undefined}
+      tabIndex={-1}
       aria-label="חיפוש"
       aria-hidden={closing || undefined}
       inert={closing || undefined}

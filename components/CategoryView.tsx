@@ -151,11 +151,11 @@ function CategoryResults({ catId, categoryFallback, brand, sub, sorting }: Listi
         </div>
       </div>
       {(brand || displayedSubs.length > 0) && <CategoryScroller selected={sub} label="תתי קטגוריות">
-        {brand && <button className={`chip ${!sub ? "on" : "off"}`} disabled={sorting.busy} onClick={() => pickSub(null)}>
+        {brand && <button aria-pressed={!sub} className={`chip ${!sub ? "on" : "off"}`} disabled={sorting.busy} onClick={() => pickSub(null)}>
           הכל
         </button>}
         {displayedSubs.map((name) => (
-          <button key={name} className={`chip ${sub === name ? "on" : "off"}`} disabled={sorting.busy} onClick={() => pickSub(name)}>
+          <button key={name} aria-pressed={sub === name} className={`chip ${sub === name ? "on" : "off"}`} disabled={sorting.busy} onClick={() => pickSub(name)}>
             {name}
           </button>
         ))}
@@ -166,7 +166,7 @@ function CategoryResults({ catId, categoryFallback, brand, sub, sorting }: Listi
           <IconFilter />
           סינון{fCount ? ` (${fCount})` : ""}
         </button>
-        <select className="plain" style={{ height: 48, textAlign: "center" }} value={sort} onChange={(e) => setSort(e.target.value)}>
+        <select className="plain" aria-label="מיון מוצרים" style={{ height: 48, textAlign: "center" }} value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="pop">מיון: פופולריים</option>
           <option value="asc">מחיר: נמוך לגבוה</option>
           <option value="desc">מחיר: גבוה לנמוך</option>
@@ -357,7 +357,7 @@ function FilterBody(props: {
           <span style={{ fontSize: 15, fontWeight: 700 }}>מחיר עד</span>
           <span style={{ fontSize: 15, fontWeight: 700 }}>{fmt(props.pMax)}</span>
         </div>
-        <input type="range" min={props.pMin} max={props.pTop} value={props.pMax} onChange={(e) => props.setMax(+e.target.value)} style={{ width: "100%", accentColor: "#111" }} />
+        <input type="range" aria-label="מחיר עד" aria-valuetext={fmt(props.pMax)} min={props.pMin} max={props.pTop} value={props.pMax} onChange={(e) => props.setMax(+e.target.value)} style={{ width: "100%", accentColor: "#111" }} />
       </div>
       {props.brandOpts.length > 0 && (
         <div className="filter-block">
@@ -370,7 +370,7 @@ function FilterBody(props: {
           )} />
         </div>
       )}
-      <button onClick={props.setStock} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "none", border: 0, borderTop: "1px solid #E4E4E1", padding: "18px 0", fontSize: 15, fontWeight: 700 }}>
+      <button aria-pressed={props.stock} onClick={props.setStock} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "none", border: 0, borderTop: "1px solid #E4E4E1", padding: "18px 0", fontSize: 15, fontWeight: 700 }}>
         במלאי בלבד
         <span className={`toggle ${props.stock ? "on" : ""}`}>
           <i style={{ right: props.stock ? 21 : 3 }} />

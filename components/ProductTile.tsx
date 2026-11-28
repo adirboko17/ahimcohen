@@ -25,6 +25,7 @@ export function ProductTile({ p, imageSrc, selectedColor, selectedSize, priority
   const cols = uniqueColors(p.colors || []);
   return (
     <article className="pt">
+      <div className="pt-actions">
       <Link href={href} className="pt-media" aria-label={p.name} data-image-fit={fullPhotoProductIds.has(p.id) ? "contain" : undefined}>
         {img ? <ProductImage src={img} loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : "auto"} alt={p.name} /> : <div className="pt-ph k">{p.std ? p.std.join(" · ") : p.sku || catName}</div>}
         <div className="pt-badges">
@@ -33,18 +34,16 @@ export function ProductTile({ p, imageSrc, selectedColor, selectedSize, priority
           {!p.was && !p.deal && !!p.best && <span className="badge w">רב מכר</span>}
         </div>
         <ProductBrand name={p.brand} />
+      </Link>
         <button
           className="quick"
-          aria-label="הוספה מהירה לסל"
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            openQuick(p.id, { color: selectedColor, size: selectedSize });
-          }}
+          aria-label={`הוספה מהירה לסל · ${p.name}`}
+          aria-haspopup="dialog"
+          onClick={() => openQuick(p.id, { color: selectedColor, size: selectedSize })}
         >
           <IconPlus />
         </button>
-      </Link>
+      </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
         {p.promoLabel && <span className="badge y product-promo-label" dir="auto">{p.promoLabel}</span>}
         <h3>

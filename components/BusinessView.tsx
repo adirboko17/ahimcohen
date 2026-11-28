@@ -27,6 +27,8 @@ export function BusinessView() {
   const products = useMemo(() => businessProductOptions(catalogProducts), [catalogProducts]);
   const formRef = useRef<HTMLElement>(null);
   const nextRowId = useRef(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(0);
   const pendingFocus = useRef<number | "picker" | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [pickerOpen, setPickerOpen] = useState(true);
@@ -51,6 +53,11 @@ export function BusinessView() {
     section?.querySelector<HTMLElement>(target === "picker" ? "button" : "select")?.focus({ preventScroll: true });
     section?.scrollIntoView({ behavior: "instant", block: "start" });
   }, [pickerOpen, rows, step]);
+
+  useEffect(() => {
+    if (previousStep.current !== step) heading.current?.focus({ preventScroll: true });
+    previousStep.current = step;
+  }, [step]);
 
   const selectProduct = ({ sku, product }: ProductOption) => {
     const row = { id: nextRowId.current++, pid: product.id, sku, color: product.colors[0] ?? "", sizes: {} };
@@ -185,7 +192,7 @@ export function BusinessView() {
               <div className="business-panel">
                 <div className="business-step-heading">
                   <div className="muted" style={{ fontSize: 14, fontWeight: 700 }}>שלב {step + 1} מתוך 4</div>
-                  <h3 className="k">{TITLES[step][0]}</h3>
+                  <h3 className="k" ref={heading} tabIndex={-1}>{TITLES[step][0]}</h3>
                   <p className="muted" style={{ fontSize: 16, lineHeight: 1.55, maxWidth: "56ch" }}>{TITLES[step][1]}</p>
                 </div>
                 {step === 0 && (
@@ -310,10 +317,10 @@ export function BusinessView() {
                 {step === 2 && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: 14 }}>
-                      <label className="field">שם העסק / הארגון *<input maxLength={200} value={ct.org} onChange={(e) => setCt({ ...ct, org: e.target.value })} /></label>
-                      <label className="field">איש קשר *<input maxLength={200} value={ct.name} onChange={(e) => setCt({ ...ct, name: e.target.value })} /></label>
-                      <label className="field">טלפון *<input type="tel" maxLength={40} value={ct.phone} onChange={(e) => setCt({ ...ct, phone: e.target.value })} dir="ltr" style={{ textAlign: "right" }} /></label>
-                      <label className="field">אימייל<input type="email" maxLength={254} value={ct.email} onChange={(e) => setCt({ ...ct, email: e.target.value })} dir="ltr" style={{ textAlign: "right" }} /></label>
+                      <label className="field">שם העסק / הארגון *<input required autoComplete="organization" aria-invalid={!!err && !ct.org.trim()} maxLength={200} value={ct.org} onChange={(e) => setCt({ ...ct, org: e.target.value })} /></label>
+                      <label className="field">איש קשר *<input required autoComplete="name" aria-invalid={!!err && !ct.name.trim()} maxLength={200} value={ct.name} onChange={(e) => setCt({ ...ct, name: e.target.value })} /></label>
+                      <label className="field">טלפון *<input type="tel" required autoComplete="tel" aria-invalid={!!err && !ct.phone.trim()} maxLength={40} value={ct.phone} onChange={(e) => setCt({ ...ct, phone: e.target.value })} dir="ltr" style={{ textAlign: "right" }} /></label>
+                      <label className="field">אימייל<input type="email" autoComplete="email" maxLength={254} value={ct.email} onChange={(e) => setCt({ ...ct, email: e.target.value })} dir="ltr" style={{ textAlign: "right" }} /></label>
                     </div>
                     <label className="field">הערות - מועד אספקה רצוי, מיקום הלוגו<textarea rows={4} maxLength={4000} value={ct.notes} onChange={(e) => setCt({ ...ct, notes: e.target.value })} /></label>
                   </div>

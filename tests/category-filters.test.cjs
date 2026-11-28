@@ -27,6 +27,7 @@ function load(file, dependencies = {}) {
       : name === "./CategorySorting" ? load("components/CategorySorting.tsx", dependencies)
       : name === "./ProductListProgress" ? load("components/ProductListProgress.tsx", dependencies)
       : name === "@/lib/page-scroll-lock" ? load("lib/page-scroll-lock.ts")
+      : name === "@/lib/use-store-dialog" ? load("lib/use-store-dialog.ts")
       : name === "./ProductBrand" ? load("components/ProductBrand.tsx", { "@/lib/catalog-context": { useCatalog: () => ({ brand: brandByName }) } })
       : name === "@/lib/brands" ? load("lib/brands.ts")
       : name === "@/lib/product-search" ? load("lib/product-search.ts")

@@ -23,6 +23,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <CategoryHistoryProvider>
+      <div id="store-background" style={{ display: "contents" }}>
       <a className="store-skip" href="#store-content">דילוג לתוכן הראשי</a>
       <NavigationWarmup />
       {!checkout && <Announcement />}
@@ -31,8 +32,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {checkout && <CheckoutHeader />}
       <div id="store-content" tabIndex={-1}>{children}</div>
       {!checkout && <Footer />}
-      <Overlays />
       <AccessibilityTools />
+      </div>
+      <Overlays />
     </CategoryHistoryProvider>
   );
 }

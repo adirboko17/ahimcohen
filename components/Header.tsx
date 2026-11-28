@@ -11,14 +11,26 @@ import { IconBag, IconLock, IconMenu, IconSearch, IconUser } from "./icons";
 
 export function Announcement() {
   const [i, setI] = useState(0);
+  const [paused, setPaused] = useState(false);
   useEffect(() => {
-    const t = setInterval(() => setI((n) => (n + 1) % ANNOUNCEMENTS.length), 4500);
-    return () => clearInterval(t);
-  }, []);
+    if (paused) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let timer: number;
+    const sync = () => {
+      window.clearInterval(timer);
+      if (!motion.matches) timer = window.setInterval(() => setI(n => (n + 1) % ANNOUNCEMENTS.length), 4500);
+    };
+    sync();
+    motion.addEventListener("change", sync);
+    return () => { window.clearInterval(timer); motion.removeEventListener("change", sync); };
+  }, [paused]);
   const text = ANNOUNCEMENTS[i].replace("{thr}", fmt(FREE_SHIPPING));
   return (
-    <div className="announcement" aria-live="polite">
-      {text}
+    <div className="announcement">
+      <span>{text}</span>
+      <button className="announcement-pause" type="button" aria-label={paused ? "הפעלת החלפת ההודעות" : "עצירת החלפת ההודעות"} onClick={() => setPaused(!paused)}>
+        <span aria-hidden="true">{paused ? "▶" : "Ⅱ"}</span>
+      </button>
     </div>
   );
 }
@@ -29,6 +41,7 @@ export function Header() {
   const { cart, openCart, openSearch, openMenu, account } = useStore();
   const count = cart.reduce((a, l) => a + l.qty, 0);
   const [mega, setMega] = useState<string | null>(null);
+  const megaOrigin = useRef<HTMLAnchorElement | null>(null);
   const [compact, setCompact] = useState(false);
   const [navHidden, setNavHidden] = useState(false);
   const st = useRef({ compact: false, navHidden: false, y: 0 });
@@ -76,7 +89,15 @@ export function Header() {
 
   return (
     <>
-      <header className={`desktop-header desk ${compact ? "compact" : ""} ${navHidden ? "nav-hidden" : ""}`} onMouseLeave={() => setMega(null)}>
+      <header className={`desktop-header desk ${compact ? "compact" : ""} ${navHidden ? "nav-hidden" : ""}`}
+        onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMega(null); }}
+        onMouseLeave={e => { if (!e.currentTarget.contains(document.activeElement)) setMega(null); }}
+        onKeyDown={e => {
+          if (e.key === "Escape" && mega) {
+            if (e.target instanceof Element && e.target.closest(".mega")) megaOrigin.current?.focus();
+            setMega(null);
+          }
+        }}>
         <div className="header-bar">
           <div className="header-side">
             <button className="icon-btn" onClick={openSearch} aria-label="חיפוש">
@@ -106,12 +127,23 @@ export function Header() {
         <div className="nav-wrap">
           <div className="nav-clip">
             <nav className="main-nav scroller">
+              <span className="nav-key-help" id="category-key-help">לחצו על חץ למטה למעבר לתתי הקטגוריות.</span>
               {categories.filter((c) => c.id !== "redback").map((c) => (
                 <Link
                   key={c.id}
                   href={`/c/${c.id}`}
                   className={`nav-link ${mega === c.id || catId === c.id ? "on" : ""}`}
-                  onMouseEnter={() => setMega(c.id)}
+                  aria-describedby="category-key-help"
+                  aria-current={catId === c.id ? "page" : undefined}
+                  onFocus={e => { megaOrigin.current = e.currentTarget; setMega(c.id); }}
+                  onMouseEnter={e => { megaOrigin.current = e.currentTarget; setMega(c.id); }}
+                  onKeyDown={e => {
+                    if (e.key !== "ArrowDown") return;
+                    e.preventDefault();
+                    megaOrigin.current = e.currentTarget;
+                    setMega(c.id);
+                    requestAnimationFrame(() => document.querySelector<HTMLAnchorElement>(".mega a")?.focus());
+                  }}
                 >
                   {c.name}
                 </Link>

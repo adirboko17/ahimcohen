@@ -257,7 +257,7 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
               <button key={i} className={`g-thumb ${i === gi ? "on" : ""}`} onClick={() => setGal(i)}
                 aria-current={i === gi ? "true" : undefined} aria-label={sl.kind === "spec" ? "מפרט המוצר" : `תמונה ${i + 1} מתוך ${slides.length}`}>
                 {sl.kind === "img" && <ProductImage src={sl.src} sizes="80px" maxWidth={320} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", mixBlendMode: "multiply" }} />}
-                {sl.kind !== "img" && <span className="k" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, color: "#8a8a86" }}>{sl.kind === "spec" ? "מפרט" : sl.text}</span>}
+                {sl.kind !== "img" && <span className="k" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, color: "var(--faint)" }}>{sl.kind === "spec" ? "מפרט" : sl.text}</span>}
               </button>
             ))}
           </DesktopThumbnails>
@@ -318,7 +318,7 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
             <ProductReviewsLink summary={ratings} interaction={reviewInteraction} onReviewInteraction={setReviewInteraction} />
             <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
               <span style={{ fontSize: 28, fontWeight: 800 }} aria-live="polite">{selectedPack || mixedPack || managed?.quantityOffer ? fmt(line) : offer || hasPackages ? lineLabel : fmt(unitPrice)}</span>
-              {offer || hasPackages ? quoteState.quote && quoteState.quote.savings > 0 && <s style={{ fontSize: 18, color: "#8a8a86" }}>{fmt(quoteState.quote.regular)}</s> : p.was && <s style={{ fontSize: 18, color: "#8a8a86" }}>{fmt(p.was)}</s>}
+              {offer || hasPackages ? quoteState.quote && quoteState.quote.savings > 0 && <s style={{ fontSize: 18, color: "var(--faint)" }}>{fmt(quoteState.quote.regular)}</s> : p.was && <s style={{ fontSize: 18, color: "var(--faint)" }}>{fmt(p.was)}</s>}
             </div>
             {offer && <span className="muted" style={{ fontSize: 14 }}>מחיר כולל {offer.kind === "pack" && qty === 1 ? "למארז אחד" : `ל־${qty} ${offer.kind === "pack" ? "מארזים" : "יחידות"}`}{quoteState.quote || offer.kind === "pack" ? ` · ${fmt(line / (qty * (offer.kind === "pack" ? offer.quantity : 1)))} ${offer.unitLabel}` : ""}</span>}
             {!offer && selectedPack && <span className="muted" style={{ fontSize: 14 }}>מחיר כולל ל־{qty} יחידות</span>}
@@ -433,7 +433,7 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
                 );
               })}
             </div>
-            {sizeErr && <span className="err">יש לבחור מידה לפני ההוספה לסל</span>}
+            {sizeErr && <span className="err" role="alert">יש לבחור מידה לפני ההוספה לסל</span>}
           </div>}
 
           <div className="add-row buy-pad">
@@ -461,8 +461,8 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
               if (!r) return null;
               const image = r.isMain ? imgs[0] : r.item.imgs?.[0];
               return (
-              <div key={r.item.id} className="bundle-row" style={{ opacity: r.on ? 1 : 0.45 }}>
-                <button className={`tick ${r.on ? "on" : ""}`} aria-label="בחירה" onClick={() => { if (!r.isMain) setBOff((s) => ({ ...s, [r.item.id]: !s[r.item.id] })); }}>
+              <div key={r.item.id} className="bundle-row">
+                <button className={`tick ${r.on ? "on" : ""}`} aria-label={`בחירת ${r.item.name} לסט`} aria-pressed={r.on} disabled={r.isMain} onClick={() => setBOff((s) => ({ ...s, [r.item.id]: !s[r.item.id] }))}>
                   {r.on && <IconCheck />}
                 </button>
                 <div className="mini-ph">
@@ -477,7 +477,7 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
                     <span className="muted" style={{ fontSize: 13 }}>{r.q > 1 ? `${r.q} יחידות${r.item.deal && r.q >= r.item.deal[0] ? " · מבצע כמות" : ""}` : "יחידה אחת"}</span>
                     {!r.isMain && r.multi && (
-                      <select className="plain" style={{ height: 34, minWidth: 84, border: 0, boxShadow: `inset 0 0 0 1px ${bErr && r.on && !r.chosen ? "#B3261E" : "#CFCFCA"}` }} value={r.chosen} onChange={(e) => { setBSize((s) => ({ ...s, [r.item.id]: e.target.value })); setBErr(false); }}>
+                      <select className="plain" aria-label={`מידה עבור ${r.item.name}`} aria-invalid={bErr && r.on && !r.chosen} style={{ height: 34, minWidth: 84, border: 0, boxShadow: `inset 0 0 0 1px ${bErr && r.on && !r.chosen ? "#B3261E" : "#CFCFCA"}` }} value={r.chosen} onChange={(e) => { setBSize((s) => ({ ...s, [r.item.id]: e.target.value })); setBErr(false); }}>
                         <option value="">מידה</option>
                         {r.options.map((option) => <option key={option.label} value={option.label} disabled={!option.available}>{option.label}</option>)}
                       </select>
@@ -491,7 +491,7 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
             <div style={{ padding: "14px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
               <span style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
                 <span style={{ fontSize: 22, fontWeight: 800 }}>{separateUnits && !selectionReady ? "בחרו מידות למעלה" : quoteState.pending ? "מחשב מחיר…" : quoteState.error ? "המחיר יתעדכן בסל" : fmt(bTotal)}</span>
-                {bRegular - bTotal > 0 && <s style={{ fontSize: 14, color: "#8a8a86" }}>{fmt(bRegular)}</s>}
+                {bRegular - bTotal > 0 && <s style={{ fontSize: 14, color: "var(--faint)" }}>{fmt(bRegular)}</s>}
               </span>
               <button className="btn" style={{ height: 48, padding: "0 20px", fontSize: 15 }} onClick={addBundle}>
                 הוספת {bCount} פריטים לסל
