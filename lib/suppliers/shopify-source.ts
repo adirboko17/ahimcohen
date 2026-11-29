@@ -147,6 +147,7 @@ async function readSingleProduct(read:Reader, domain:string, id:string, currency
       for (const item of p.collections.nodes) categoryIds.add(numericId(item.id, "Collection"));
       getCategories = !!cc;
     }
+    const model = workerModel(domain, p.tags);
     if (getVariants) {
       vc = nextCursor(p.variants,vc);
       for (const v of p.variants.nodes as SourceVariant[]) {
@@ -156,7 +157,7 @@ async function readSingleProduct(read:Reader, domain:string, id:string, currency
           throw new Error("לא ניתן לאמת את הזמינות או האפשרויות של וריאציה.");
         const src = v.image ? imageUrl(v.image.url, domain) : "";
         const original = catalogPrice(price(v.price), price(v.compareAtPrice || v.price));
-        variants.push({ id:numericId(v.id,"ProductVariant"),sku:v.sku || "",
+        variants.push({ id:numericId(v.id,"ProductVariant"),sku:model || v.sku || "",
           options:Object.fromEntries(v.selectedOptions.map(s=>[s.name,s.value])), available:v.availableForSale && !v.currentlyNotInStock,
           price:original,regular:original,image:src });
       }
