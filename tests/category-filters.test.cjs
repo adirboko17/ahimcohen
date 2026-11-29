@@ -233,14 +233,19 @@ test("old subcategory links redirect to the current label and preserve other que
       assert.deepEqual(destination.searchParams.getAll("filter"), ["a", "b"]);
     }
   }
-  const { previousParent, parentId, sub } = placement.reflectiveVests;
-  await assert.rejects(CategoryPage({
-    params: Promise.resolve({ cat: previousParent }), searchParams: Promise.resolve({ sub, filter: ["a", "b"] }),
-  }), /redirect/);
-  const destination = new URL(redirects.at(-1), "https://example.com");
-  assert.equal(destination.pathname, `/c/${parentId}`);
-  assert.equal(destination.searchParams.get("sub"), sub);
-  assert.deepEqual(destination.searchParams.getAll("filter"), ["a", "b"]);
+  const { socksAndUnderwear: socks, reflectiveVests: vests } = placement;
+  for (const [previousParent, parentId, requested, sub] of [
+    [vests.previousParent, vests.parentId, vests.sub, vests.sub],
+    ...[socks.sub, ...socks.previous].map(label => [socks.previousParent, socks.parentId, label, socks.sub]),
+  ]) {
+    await assert.rejects(CategoryPage({
+      params: Promise.resolve({ cat: previousParent }), searchParams: Promise.resolve({ sub: requested, filter: ["a", "b"] }),
+    }), /redirect/);
+    const destination = new URL(redirects.at(-1), "https://example.com");
+    assert.equal(destination.pathname, `/c/${parentId}`);
+    assert.equal(destination.searchParams.get("sub"), sub);
+    assert.deepEqual(destination.searchParams.getAll("filter"), ["a", "b"]);
+  }
 });
 
 const variantCatalog = [{

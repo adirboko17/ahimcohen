@@ -22,7 +22,8 @@ export const bagsAndWallets = {
 } as const;
 
 export const socksAndUnderwear = {
-  parentId: "acc",
+  previousParent: "acc",
+  parentId: "pro",
   sub: "גרביים והלבשה תחתונה",
   previous: ["גרביים", "הלבשה תחתונה"],
 } as const;
@@ -36,24 +37,32 @@ export const workCoatsAndRobes = {
 export const reflectiveVests = { previousParent: "pro", parentId: "safety", sub: "אפודים זוהרים" } as const;
 export const workShorts = "מכנסיים קצרים";
 
+/** Subcategories that now belong to a different parent category. */
+const parentChanges = [
+  { previousParent: reflectiveVests.previousParent, parentId: reflectiveVests.parentId, labels: [reflectiveVests.sub] },
+  { previousParent: socksAndUnderwear.previousParent, parentId: socksAndUnderwear.parentId, labels: [socksAndUnderwear.sub, ...socksAndUnderwear.previous] },
+];
+
 export function storefrontSubcategoryParent(parentId: string, sub: string) {
-  return parentId === reflectiveVests.previousParent && sub === reflectiveVests.sub ? reflectiveVests.parentId : parentId;
+  return parentChanges.find(change => change.previousParent === parentId && change.labels.some(label => label === sub))?.parentId ?? parentId;
 }
 
 const subcategoryChanges = [winterOuterwear, bagsAndWallets, socksAndUnderwear, workCoatsAndRobes];
+const ownsChange = (change: (typeof subcategoryChanges)[number], parentId: string) =>
+  change.parentId === parentId || ("previousParent" in change && change.previousParent === parentId);
 
 export function hasStorefrontSubcategoryChanges(parentId: string) {
-  return parentId === reflectiveVests.previousParent || subcategoryChanges.some(change => change.parentId === parentId);
+  return parentChanges.some(change => change.previousParent === parentId) || subcategoryChanges.some(change => change.parentId === parentId);
 }
 
 export function storefrontSubcategory(parentId: string, sub: string) {
-  const change = subcategoryChanges.find(change => change.parentId === parentId && change.previous.some(label => label === sub));
+  const change = subcategoryChanges.find(change => ownsChange(change, parentId) && change.previous.some(label => label === sub));
   return change?.sub ?? sub;
 }
 
 export function storefrontSubcategoryLabelsFor(parentId: string, sub: string) {
   const current = storefrontSubcategory(parentId, sub);
-  const previous = subcategoryChanges.find(change => change.parentId === parentId && change.sub === current)?.previous ?? [];
+  const previous = subcategoryChanges.find(change => ownsChange(change, parentId) && change.sub === current)?.previous ?? [];
   return [current, ...previous];
 }
 

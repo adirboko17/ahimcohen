@@ -64,9 +64,9 @@ function harness() {
     "@/lib/catalog": {
       CATS: [
         { id: "work", name: "Work", subs: ["Shirts", "Uniforms"] },
-        { id: "pro", name: "ביגוד מקצועי", subs: ["חולצות", "מכנסיים", categoryPlacement.workCoatsAndRobes.sub] },
+        { id: "pro", name: "ביגוד מקצועי", subs: ["חולצות", "מכנסיים", categoryPlacement.workCoatsAndRobes.sub, categoryPlacement.socksAndUnderwear.sub] },
         { id: "winter", name: "ביגוד חורף", subs: [categoryPlacement.winterOuterwear.sub, "ביגוד תרמי"] },
-        { id: "acc", name: "אביזרים", subs: [categoryPlacement.bagsAndWallets.sub, categoryPlacement.socksAndUnderwear.sub, "חגורות", "כובעים"] },
+        { id: "acc", name: "אביזרים", subs: [categoryPlacement.bagsAndWallets.sub, "חגורות", "כובעים"] },
         { id: "shoes", name: "נעליים", subs: ["נעלי בטיחות", "נעלי עבודה ללא מגן", "סניקרס ונעלי טיולים"] },
       ],
       productSubcategories,
@@ -242,7 +242,7 @@ test("Redback remains a brand and legacy collections are resolved by individual 
   const { categories, products } = await pending.value;
   const expected = {
     softshell: ["winter", "מעילים"], cotton: ["pro", "חולצות"], thermal: ["winter", "ביגוד תרמי"],
-    perth: ["pro", "מכנסיים"], sock: ["acc", "גרביים"], cap: ["acc", "כובעים"],
+    perth: ["pro", "מכנסיים"], sock: ["pro", "גרביים"], cap: ["acc", "כובעים"],
     belt: ["acc", "חגורות"], hoodie: ["winter", "סווטשירטים וקפוצ'ונים"], "existing-pro": ["pro", "חולצות"],
     uscjzs: ["shoes", "נעלי בטיחות"],
   };
@@ -310,7 +310,8 @@ test("bags and wallets includes products from the old bags collection and its sa
   const pending = request();
   const { categories, products, categorySources } = await pending.value;
   const storefront = categorySorting.applyCategoryAdjustments(products, categories, categories, categorySources, {});
-  assert.deepEqual(storefront.categories.find(category => category.id === parentId).subs, [sub, categoryPlacement.socksAndUnderwear.sub]);
+  assert.deepEqual(storefront.categories.find(category => category.id === parentId).subs, [sub]);
+  assert.deepEqual(storefront.categories.find(category => category.id === "pro").subs, [categoryPlacement.socksAndUnderwear.sub]);
   assert.deepEqual(storefront.products.filter(product => productSubcategories(product, parentId).includes(sub)).map(product => product.id),
     ["backpack", "handbag"]);
   await pending.settle();

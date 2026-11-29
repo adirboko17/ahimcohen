@@ -33,12 +33,12 @@ export type VariantChoice = {
 export const CATS: Category[] = [
   { id: outdoorFootwear.id, name: outdoorFootwear.parent, subs: ["נעלי בטיחות", "נעלי עבודה ללא מגן", "מגפי עבודה ובטיחות", "נעלי מלונאות ומטבחים", "אביזרי הנעלה ורפידות", outdoorFootwear.sub] },
   { id: "winter", name: "ביגוד חורף", subs: [winterOuterwear.sub, "חליפות גשם", "חרמוניות", "ביגוד תרמי", "חולצות ארוכות"] },
-  { id: "pro", name: "ביגוד מקצועי", subs: ["חולצות", "מכנסיים", workShorts, workCoatsAndRobes.sub, "סרבלים"] },
+  { id: "pro", name: "ביגוד מקצועי", subs: ["חולצות", "מכנסיים", workShorts, workCoatsAndRobes.sub, "סרבלים", socksAndUnderwear.sub] },
   { id: "safety", name: "מוצרי בטיחות", subs: ["הגנת ראש", "כפפות עבודה", "הגנת ראייה ופנים", "הגנת נשימה", "הגנת שמיעה", "ציוד לעבודה בגובה", "הגנת גוף", "ציוד בטיחות נלווה", "משטפות עינים ומקלחות חירום", "ציוד להגנת הסביבה", "בטיחות בדרכים", "נראות גבוהה", reflectiveVests.sub] },
   { id: "rep", name: "ביגוד ייצוגי", subs: ["חולצות ייצוגיות", "מכנסיים ייצוגיים", "ג'קטים", "חצאיות"] },
   { id: "kitchen", name: "מטבח ומזון", subs: ["ג'קט שף", "כובעי שף", "מכנסי שף | מכנסי טבחים", "סינרים"] },
   { id: "disp", name: "חד פעמי", subs: ["ביגוד מקצועי חד פעמי", "אביזרים חד פעמי"] },
-  { id: "acc", name: "אביזרים", subs: ["מוצרי ניקיון", bagsAndWallets.sub, "אביזרים למטבח", socksAndUnderwear.sub, "חגורות", "כובעים", "מגבות", "סרטי הדבקה וסימון", "אביזרים נלווים"] },
+  { id: "acc", name: "אביזרים", subs: ["מוצרי ניקיון", bagsAndWallets.sub, "אביזרים למטבח", "חגורות", "כובעים", "מגבות", "סרטי הדבקה וסימון", "אביזרים נלווים"] },
 ];
 
 export const SZ = ["S", "M", "L", "XL", "2XL", "3XL", "4XL"];
