@@ -45,9 +45,23 @@ test("compact catalog round-trip preserves selections, availability, prices and 
   const original = JSON.stringify(catalog);
   const packed = packCatalog(catalog);
   const transferred = JSON.parse(JSON.stringify(packed));
-  assert.deepEqual(unpackCatalog(transferred), catalog);
+  const { desc, ...boots } = catalog.products[0];
+  assert.deepEqual(unpackCatalog(transferred), { ...catalog, products: [boots, ...catalog.products.slice(1)] });
   assert.equal(JSON.stringify(catalog), original, "packing must not mutate cached catalog");
   assert.equal(packed.strings.filter((s) => s === image).length, 1);
   assert.ok(Buffer.byteLength(JSON.stringify(packed)) < Buffer.byteLength(original) * 0.65);
   assert.deepEqual(unpackCatalog(packCatalog({ categories: [], products: [] })), { categories: [], products: [] });
+});
+
+test("compact catalog shortens store CDN URLs and Shopify IDs and keeps only pack description lines", () => {
+  const cdn = "https://cdn.shopify.com/s/files/1/0863/4017/4130/files/";
+  const catalog = { categories: [], products: [{
+    id: "pack", name: "כפפות", cat: "safety", sub: "", price: 99, colors: ["שחור"], sizes: [], shopifyProductId: "gid://shopify/Product/9115571585330",
+    imgs: [cdn + "a.jpg?v=1"], colorGalleries: { "שחור": [cdn + "a.jpg?v=1", cdn + "b.jpg?v=2"] }, desc: ["כפפות עבודה נוחות", "חבילה של 12 זוגות"],
+    choices: [{ id: "gid://shopify/ProductVariant/48057386565938", color: "שחור", size: "", price: 99, available: true, image: cdn + "b.jpg?v=2", sourceVariantId: "gid://shopify/ProductVariant/0" }],
+  }] };
+  const packed = JSON.parse(JSON.stringify(packCatalog(catalog)));
+  assert.equal(packed.strings.some((s) => s.includes("cdn.shopify.com")), false);
+  assert.equal(JSON.stringify(packed).includes("gid://"), false);
+  assert.deepEqual(unpackCatalog(packed), { ...catalog, products: [{ ...catalog.products[0], desc: ["חבילה של 12 זוגות"] }] });
 });

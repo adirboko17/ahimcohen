@@ -34,13 +34,13 @@ function bundleOf(p: Product, extras: Product[], q: number): [string, number][] 
   return [[p.id, q], ...rest];
 }
 
-type ProductViewProps = { id: string; setSetting?: ProductSet; initialColor?: string; initialSize?: string; initialBundle?: string; fromQuantityOffer?: boolean; bundles?: PublishedBundle[]; reviews?: PublishedReview[] };
+type ProductViewProps = { id: string; desc?: string[]; setSetting?: ProductSet; initialColor?: string; initialSize?: string; initialBundle?: string; fromQuantityOffer?: boolean; bundles?: PublishedBundle[]; reviews?: PublishedReview[] };
 
 export function ProductView(props: ProductViewProps) {
   return <ProductDetails key={JSON.stringify([props.id, props.initialColor, props.initialSize, props.initialBundle, props.fromQuantityOffer])} {...props} />;
 }
 
-function ProductDetails({ id, setSetting, initialColor, initialSize, initialBundle, fromQuantityOffer = false, bundles = [], reviews = [] }: ProductViewProps) {
+function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialSize, initialBundle, fromQuantityOffer = false, bundles = [], reviews = [] }: ProductViewProps) {
   const { product, category, products, colorMappings, brand: brandByName } = useCatalog();
   const base = product(id);
   const [reviewInteraction, setReviewInteraction] = useState<ReviewInteraction>(null);
@@ -98,7 +98,8 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
     ? packProduct && mixedVariant && packUnits ? [{ pid: packProduct.id, color: mixedVariant.color, size: mixedVariant.size, qty, variantId: mixedVariant.id, packUnits }] : []
     : separateUnits ? units?.quoteLines ?? [] : p && offer?.kind === "quantity" && variant ? [{ pid: p.id, color: variant.color, size: variant.size, qty, variantId: variant.id }] : []);
   const [sizeErr, setSizeErr] = useState(false);
-  const [acc, setAcc] = useState<string | null>(() => p?.desc ? "desc" : "spec");
+  const desc = fullDesc?.length ? fullDesc : p?.desc;
+  const [acc, setAcc] = useState<string | null>(() => desc ? "desc" : "spec");
   const [gal, setGal] = useState(0);
   const mobileGallery = useRef<HTMLDivElement>(null);
   const [bOff, setBOff] = useState<Record<string, boolean>>({});
@@ -146,7 +147,7 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
     : selectedPack ? `מבצע ${qty} יחידות ב־${fmt(selectedPack.total)}` : "";
 
   const accs = [
-    ...(p.desc ? [{ id: "desc", title: "תיאור", lines: p.desc.map((v) => ({ k: "", v: "- " + v })) }] : []),
+    ...(desc ? [{ id: "desc", title: "תיאור", lines: desc.map((v) => ({ k: "", v: "- " + v })) }] : []),
     {
       id: "spec",
       title: "מפרט",

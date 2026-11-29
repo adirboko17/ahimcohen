@@ -565,8 +565,18 @@ test("storefront categories can be created independently, reused and nested unde
   assert.ok([...collections.values()].every(collection => collection.onSite));
 });
 const siteBrands = moduleFor("../brands");
-const { readWooProduct, catalogPage, wooThumbnail, wooReviewImages, wooModelSnapshot } = moduleFor("woocommerce", {
+const { readWooProduct, catalogPage, wooThumbnail, wooReviewImages, wooModelSnapshot, splitColorSkus } = moduleFor("woocommerce", {
   "server-only": {}, "./public-source": {}, "./catalog-model": moduleFor("catalog-model"), "@/lib/brands": siteBrands,
+});
+test("a shared Woo SKU listing one code per color gives each color its own code", () => {
+  const shared = "1905 שחור-צהוב / 1904 כחול-כתום";
+  const shoe = (id, color, size, sku = shared) => ({ id, sku, options: { "scott-צבעים": color, "scott-מידות": size } });
+  const skus = variants => splitColorSkus(variants).map(v => v.sku);
+  assert.deepEqual(skus([shoe("1", "שחור/צהוב", "42"), shoe("2", "כחול/כתום", "42"), shoe("3", "שחור/צהוב", "43")]), ["1905", "1904", "1905"]);
+  assert.deepEqual(skus([shoe("1", "שחור/צהוב", "42")]), ["1905"]);
+  assert.deepEqual(skus([shoe("1", "שחור/צהוב", "42"), shoe("2", "לבן", "42")]), [shared, shared]);
+  assert.deepEqual(skus([shoe("1", "שחור/צהוב", "42"), shoe("2", "כחול/כתום", "42", "1904")]), [shared, "1904"]);
+  assert.deepEqual(skus([shoe("1", "לבן", "42", "2570-ירוק")]), ["2570-ירוק"]);
 });
 test("pull estimates use measured first-page work and reserve 100% for completion", () => {
   const { pullProgress } = moduleFor("catalog-model");

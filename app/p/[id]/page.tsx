@@ -67,7 +67,7 @@ export default async function Page({ params, searchParams }: Props) {
   const isBaseSelection = !initialBundle && !fromQuantityOffer && !initialColor && !initialSize;
   return <>
     {isBaseSelection && <StructuredData data={productStructuredData(source)} />}
-    <ProductView id={handle} setSetting={admin.sets.find(setting => setting.id === handle)} reviews={reviews} bundles={offerSelection ?? bundles} initialBundle={initialBundle}
+    <ProductView id={handle} desc={source.desc} setSetting={admin.sets.find(setting => setting.id === handle)} reviews={reviews} bundles={offerSelection ?? bundles} initialBundle={initialBundle}
       fromQuantityOffer={fromQuantityOffer} initialColor={initialColor} initialSize={initialSize} />
   </>;
 }

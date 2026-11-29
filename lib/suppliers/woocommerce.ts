@@ -130,6 +130,24 @@ export function wooCollectionBrand(domain: string, categories: Pick<Term, "slug"
   return names.size === 1 ? [...names][0] : "";
 }
 
+// Some supplier pages list one code per color in the shared SKU, e.g. "1905 שחור-צהוב / 1904 כחול-כתום".
+export function splitColorSkus(variants: SupplierVariant[]) {
+  const sku = variants[0].sku;
+  const parts = sku.split(/\s+\/\s+/);
+  if (parts.length < 2 || variants.some(v => v.sku !== sku)) return variants;
+  const key = (value: string) => value.replace(/[\s/\\\-–]+/g, "").toLowerCase();
+  const codes = new Map<string, string>();
+  for (const part of parts) {
+    const match = /^(\S*\d\S*)\s+(.+)$/.exec(part.trim());
+    if (!match || codes.has(key(match[2]))) return variants;
+    codes.set(key(match[2]), match[1]);
+  }
+  const colorOf = (v: SupplierVariant) => Object.entries(v.options).find(([name]) => /colou?r|צבע|גוון/i.test(name))?.[1];
+  const colors = new Set(variants.map(v => key(colorOf(v) ?? "")));
+  if ([...colors].some(color => !codes.has(color))) return variants;
+  return variants.map(v => ({ ...v, sku: codes.get(key(colorOf(v)!))! }));
+}
+
 export async function readWooProduct(read: Reader, domain: string, p: WooProduct): Promise<SupplierProduct> {
   if (!["simple", "variable"].includes(p.type)) throw new Error("סוג המוצר אינו מוצר רגיל או מוצר עם וריאציות.");
   const url = new URL(p.permalink);
@@ -212,6 +230,7 @@ export async function readWooProduct(read: Reader, domain: string, p: WooProduct
     });
   }
   if (!variants.length) throw new Error("אין מידות שמוצעות למכירה או שאזלו מהמלאי.");
+  variants = splitColorSkus(variants);
   const axes = Object.keys(variants[0].options).sort();
   const ordered = [...axes].sort((a, b) => {
     const rank = (name: string) => (/צבע|color|colour/i.test(name) ? 0 : /מידה|size/i.test(name) ? 1 : 2);

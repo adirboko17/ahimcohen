@@ -1887,6 +1887,8 @@ body:has(.business-page) .site-footer { margin-top: 48px; }
 }
 .toast i { width: 22px; height: 22px; background: var(--yellow); color: #111; display: flex; align-items: center; justify-content: center; }
 .page-loading { min-height: 65svh; padding: 64px 24px; display: grid; place-items: center; background: #fff; }
+/* Otherwise the footer paints inside the viewport and jumps down when the page arrives. */
+body:has(.page-loading) .site-footer { display: none; }
 .brand-loader { width: min(100%, 350px); display: flex; flex-direction: column; align-items: center; }
 .brand-loader-mark { position: relative; width: 100%; padding: 26px 20px; animation: brand-loader-breathe 2.4s ease-in-out infinite; }
 .brand-loader-mark img { display: block; width: 100%; height: auto; }
