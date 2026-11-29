@@ -38,9 +38,9 @@ export function AdminLogin({ error }: { error?: string }) {
   );
 }
 
-export async function sendAdminCommand(data: FormData): Promise<AdminSaveResult> {
+export async function sendAdminCommand(data: FormData, endpoint = "/admin/commands"): Promise<AdminSaveResult> {
   // A desktop/mobile pair can exceed the per-request limit of a Vercel Function.
-  if (data.get("section") === "heroes") {
+  if (endpoint === "/admin/commands" && data.get("section") === "heroes") {
     for (const device of ["desktop", "mobile"]) {
       const file = data.get(device);
       if (!(file instanceof File) || !file.size) continue;
@@ -52,13 +52,13 @@ export async function sendAdminCommand(data: FormData): Promise<AdminSaveResult>
       data.set(device + "Upload", result.filename);
     }
   }
-  const response = await fetch("/admin/commands", { method: "POST", body: data });
+  const response = await fetch(endpoint, { method: "POST", body: data });
   return await response.json() as AdminSaveResult;
 }
 
-export function AdminForm({ section, id, children, returnTo = `/admin?tab=${section}`, operation = "save", submitLabel, onSaved, onPendingChange, footerActions }: {
+export function AdminForm({ section, id, children, returnTo = `/admin?tab=${section}`, operation = "save", submitLabel, onSaved, onPendingChange, footerActions, endpoint = "/admin/commands" }: {
   section: string; id?: string; children: ReactNode; returnTo?: string; operation?: string;
-  submitLabel?: string; onSaved?: () => void; onPendingChange?: (pending: boolean) => void; footerActions?: ReactNode;
+  submitLabel?: string; onSaved?: () => void; onPendingChange?: (pending: boolean) => void; footerActions?: ReactNode; endpoint?: string;
 }) {
   const router = useRouter();
   const [result, setResult] = useState(initial);
@@ -75,7 +75,7 @@ export function AdminForm({ section, id, children, returnTo = `/admin?tab=${sect
     onPendingChange?.(true);
     setResult(initial);
     try {
-      const outcome = await sendAdminCommand(data);
+      const outcome = await sendAdminCommand(data, endpoint);
       setResult(outcome);
       if (outcome.ok) {
         if (!outcome.warning) {
@@ -98,7 +98,7 @@ export function AdminForm({ section, id, children, returnTo = `/admin?tab=${sect
     </div>;
   }
   return (
-    <form action="/admin/commands" method="post" encType="multipart/form-data" onSubmit={submit} className="admin-form">
+    <form action={endpoint} method="post" encType="multipart/form-data" onSubmit={submit} className="admin-form">
       <input type="hidden" name="section" value={section} />
       {id && <input type="hidden" name="id" value={id} />}
       <div className="admin-fields" inert={onSaved && pending ? true : undefined}>{children}</div>

@@ -6,8 +6,9 @@ import type { SupplierShopifyProduct } from "./shopify";
 import { saveCorrectedDraftPrices, shopFilter, supplierRequest, type Preview } from "./storage";
 
 type Stamp = { regular: number; price: number };
-type PriceState = Pick<SupplierShopifyProduct["variants"]["nodes"][number], "id" | "price" | "compareAtPrice" | "syncedPrice">;
-const priceFields = `id price compareAtPrice syncedPrice:metafield(namespace:"ahim_supplier",key:"synced_price"){jsonValue}`;
+type PriceState = Pick<SupplierShopifyProduct["variants"]["nodes"][number], "id" | "price" | "compareAtPrice" | "syncedPrice" | "manualPrice">;
+const priceFields = `id price compareAtPrice syncedPrice:metafield(namespace:"ahim_supplier",key:"synced_price"){jsonValue}
+  manualPrice:metafield(namespace:"ahim_admin",key:"manual_price"){jsonValue}`;
 
 // The stamp is written atomically with the price in Shopify. It survives an interrupted scan
 // even if the database did not receive the new approved snapshot.
@@ -22,7 +23,7 @@ export async function syncSupplierPrices(row: Preview, token: string, product: S
   for (const variant of approved.variants) {
     const shop = live.get(variant.id);
     const scanned = source.get(variant.id);
-    if (!shop || !scanned || variant.keepShopifyPrice) continue;
+    if (!shop || !scanned || variant.keepShopifyPrice || shop.manualPrice?.jsonValue === true) continue;
     const stamp = shop.syncedPrice?.jsonValue;
     const previous = previousSource.get(variant.id);
     const lastRegular = stamp?.regular ?? variant.supplierRegular ?? (previous && catalogPrice(previous.price, previous.regular));
@@ -56,7 +57,7 @@ export async function syncSupplierPrices(row: Preview, token: string, product: S
       const updates = batch.flatMap((candidate, index) => {
         const now = current.get(candidate.shop.id);
         if (!now) throw new Error("הווריאציה המקושרת אינה זמינה לעדכון.");
-        if (Number(now.price) !== Number(candidate.shop.price) || now.compareAtPrice !== candidate.shop.compareAtPrice) {
+        if (now.manualPrice?.jsonValue === true || Number(now.price) !== Number(candidate.shop.price) || now.compareAtPrice !== candidate.shop.compareAtPrice) {
           replacements.set(candidate.approved.id, { ...candidate.approved, keepShopifyPrice: true });
           return [];
         }

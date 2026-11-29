@@ -28,6 +28,8 @@ import { BusinessQuoteProducts } from "./BusinessQuoteProducts";
 import { NewsletterSubscribers } from "./NewsletterSubscribers";
 import { AdminNavigation } from "./AdminNavigation";
 import { NewProductForm } from "./NewProductForm";
+import { ExistingProductEditor } from "./ExistingProductEditor";
+import { Promotions } from "./Promotions";
 import "./new-product.css";
 import { BRANDS, uniqueBrandNames } from "@/lib/brands";
 import { adminEmail, emailEnabled } from "@/lib/email/resend";
@@ -51,20 +53,23 @@ type Tab = keyof typeof tabs;
 const overview = { title: "סקירת החנות", description: "מצב הקטלוג, הבאנדלים והבאנרים שמוצגים בדף הבית.", Icon: IconHome };
 const categoryTool = { title: "קטגוריות החנות", description: "הוספת קטגוריות ראשיות ותתי־קטגוריות לקטלוג.", Icon: IconGrid };
 const newProductTool = { title: "הוספת מוצר", description: "בחרו קטגוריות ומותג, קבעו מחיר ופרסמו את המוצר באתר.", Icon: IconPlus };
+const editProductTool = { title: "עריכת מוצרים", description: "בחרו מוצר ועדכנו את השם, התיאור, המחירים או המק״ט.", Icon: IconPencil };
+const promotionsTool = { title: "קופונים ומבצעים", description: "צרו קוד קופון או הנחה אוטומטית והגדירו על אילו פריטים הם חלים.", Icon: IconBag };
 const colorTool = { title: "מיפוי צבעים", description: "בחרו משפחת צבע ודוגמית לגוונים שמופיעים תחת ״צבעים נוספים״.", Icon: IconFilter };
 const quotesTool = { title: "בקשות להצעות מחיר", description: "בקשות שהתקבלו מעמוד ההזמנות לעסקים, מהחדשה לישנה.", Icon: IconBag };
 const businessProductsTool = { title: "מוצרים בטופס ההזמנות לעסקים", description: "בחרו אילו מוצרים מהקטלוג יופיעו בשלב בחירת הפריטים בטופס הצעת המחיר.", Icon: IconPackages };
 const newsletterTool = { title: "נרשמים לדיוור", description: "הרשמות מהאתר, מצב ההסכמה ושליחת קופוני ההצטרפות.", Icon: IconUser };
 const navigationTools = {
-  "new-product": newProductTool, categories: categoryTool, colors: colorTool, quotes: quotesTool, "business-products": businessProductsTool, newsletter: newsletterTool,
+  "new-product": newProductTool, "edit-product": editProductTool, promotions: promotionsTool,
+  categories: categoryTool, colors: colorTool, quotes: quotesTool, "business-products": businessProductsTool, newsletter: newsletterTool,
   suppliers: { title: "ספקים וייבוא מוצרים", description: "סריקת קטלוגים וייבוא מוצרים מספקים.", Icon: IconPackages },
   bundles: tabs.bundles, sets: tabs.sets, labels: tabs.labels, reviews: tabs.reviews, heroes: tabs.heroes,
 };
 type NavigationTool = keyof typeof navigationTools;
 const toolGroups = [
-  { label: "מוצרים וקטגוריות", Icon: IconPackages, tools: ["new-product", "categories", "colors", "suppliers"] },
+  { label: "מוצרים וקטגוריות", Icon: IconPackages, tools: ["new-product", "edit-product", "categories", "colors", "suppliers"] },
   { label: "לקוחות ופניות", Icon: IconUser, tools: ["quotes", "business-products", "newsletter", "reviews"] },
-  { label: "תצוגה ומבצעים", Icon: IconGrid, tools: ["heroes", "labels", "bundles", "sets"] },
+  { label: "תצוגה ומבצעים", Icon: IconGrid, tools: ["promotions", "heroes", "labels", "bundles", "sets"] },
 ] satisfies { label: string; Icon: ComponentType; tools: NavigationTool[] }[];
 
 const loginErrors: Record<string, string> = {
@@ -81,7 +86,7 @@ function adminUrl(tab: Tab | NavigationTool, options?: { edit?: string; manage?:
   return "/admin?" + query;
 }
 
-type AdminQuery = { q?: string; quote?: string; site?:string; view?:string; cat?:string; page?:string; item?:string; status?:string; tab?: string; error?: string; product?: string; manage?: string; edit?: string; saved?: string };
+type AdminQuery = { q?: string; quote?: string; site?:string; view?:string; cat?:string; page?:string; item?:string; status?:string; tab?: string; error?: string; product?: string; manage?: string; edit?: string; saved?: string; cursor?: string };
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<AdminQuery> }) {
   const params=await searchParams;
@@ -96,12 +101,15 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const businessProductsView = query === "business-products";
   const newsletterView = query === "newsletter";
   const newProductView = query === "new-product";
-  const overviewView = !tab && !supplierView && !categoryView && !colorView && !quotesView && !businessProductsView && !newsletterView && !newProductView;
+  const editProductView = query === "edit-product";
+  const promotionsView = query === "promotions";
+  const createPromotion = promotionsView && requestedEditor === "new";
+  const overviewView = !tab && !editProductView && !promotionsView && !supplierView && !categoryView && !colorView && !quotesView && !businessProductsView && !newsletterView && !newProductView;
   if ((overviewView || supplierView) && adminEmail() && emailEnabled()) {
     after(() => registerCloudWorker().catch(error => console.error("Could not register admin email worker", error)));
   }
   const [store, catalog] = await Promise.all([readAdminStore().then(async (data) => tab === "reviews" || overviewView
-    ? { ...data, reviews: await readReviews(data.reviews) } : data), supplierView || categoryView || colorView || quotesView || businessProductsView || newsletterView ? {products: [], categories: []} : loadShopCatalog()]);
+    ? { ...data, reviews: await readReviews(data.reviews) } : data), editProductView || promotionsView || supplierView || categoryView || colorView || quotesView || businessProductsView || newsletterView ? {products: [], categories: []} : loadShopCatalog()]);
   const products = new Map(catalog.products.map((item) => [item.id, item]));
   const reviewProductId = tab === "reviews" && typeof requestedProduct === "string" ? requestedProduct : undefined;
   const productReviews = reviewProductId ? store.reviews.filter((item) => item.productId === reviewProductId) : [];
@@ -124,12 +132,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     ? requestedEditor : undefined;
   const editing = !!tab && tab !== "heroes" && tab !== "sets" && (create || !!editId);
   const info = supplierView ? { title: "ניהול ספקים וייבוא מוצרים", description: "סריקת קטלוגים, התאמת קטגוריות ותמחור מוצרים", Icon: IconPackages }
-    : categoryView ? categoryTool : colorView ? colorTool : quotesView ? quotesTool : businessProductsView ? businessProductsTool : newsletterView ? newsletterTool : newProductView ? newProductTool : tab ? tabs[tab] : overview;
+    : categoryView ? categoryTool : colorView ? colorTool : quotesView ? quotesTool : businessProductsView ? businessProductsTool : newsletterView ? newsletterTool
+    : newProductView ? newProductTool : editProductView ? editProductTool : promotionsView ? promotionsTool : tab ? tabs[tab] : overview;
   const Icon = info.Icon;
-  const title = tab === "heroes" ? "באנרים בדף הבית" : manageHref ? "עריכת באנדלים למוצר" : reviewHref ? "ביקורות למוצר"
+  const title = createPromotion ? "יצירת מבצע" : tab === "heroes" ? "באנרים בדף הבית" : manageHref ? "עריכת באנדלים למוצר" : reviewHref ? "ביקורות למוצר"
     : tab && editing ? (create ? tabs[tab].create : tabs[tab].edit) : info.title;
   const heroEditing = tab === "heroes" && (create || !!editId);
-  const backHref = tab && (reviewHref || manageHref || editing || heroEditing) ? adminUrl(tab) : undefined;
+  const backHref = createPromotion ? adminUrl("promotions") : tab && (reviewHref || manageHref || editing || heroEditing) ? adminUrl(tab) : undefined;
 
   return (
     <CatalogSeed catalog={await catalogSeed("all")}>
@@ -164,10 +173,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               <span className="admin-section-icon" aria-hidden="true"><Icon /></span>
               <div className="admin-section-copy">
                 <h1 className="k" id="admin-title">{title}</h1>
-                {!editing && !manageHref && !reviewHref && <p>{info.description}</p>}
+                {!editing && !manageHref && !reviewHref && !createPromotion && <p>{info.description}</p>}
               </div>
               {quotesView ? <a href={adminUrl("business-products")} className="btn btn-line admin-section-action">עריכת מוצרים בטופס</a>
-              : tab === "heroes" ? !create && store.heroes.length > 0 && (
+              : promotionsView && !createPromotion ? <Link href={adminUrl("promotions", { edit: "new" })} className="btn admin-primary admin-section-action" prefetch={false}>
+                <IconPlus size={16} />יצירת מבצע
+              </Link> : tab === "heroes" ? !create && store.heroes.length > 0 && (
                 <Link href={`${adminUrl("heroes", { edit: "new" })}#hero-editor`} className="btn admin-primary admin-section-action" prefetch={false}>
                   <IconPlus size={16} />{tabs.heroes.create}
                 </Link>
@@ -178,7 +189,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                 : !editing && <Link href={adminUrl(tab, { edit: "new" })} className={`btn admin-section-action ${tab === "bundles" ? "admin-product-create" : "admin-primary"}`}><IconPlus size={16} />{tabs[tab].create}</Link>)}
             </div>
           </header>
-          {(tab || colorView) && !editing && !create && !editId && saved === "1" && <p className="admin-feedback admin-list-notice" data-ok="true" role="status">השינויים נשמרו.</p>}
+          {(tab || colorView || promotionsView) && !editing && !create && !editId && saved === "1" && <p className="admin-feedback admin-list-notice" data-ok="true" role="status">השינויים נשמרו.</p>}
           {supplierView ? <Suspense key={JSON.stringify([params.site, params.view, params.cat, params.item, params.status])}
             fallback={<p className="admin-panel supplier-box" role="status">טוען את נתוני הספק…</p>}>
               <Suppliers params={params} />
@@ -192,6 +203,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             : quotesView ? <BusinessQuotes requestedPage={params.page} search={params.q} requestedQuote={params.quote} />
             : businessProductsView ? <BusinessQuoteProducts productIds={store.businessQuoteProductIds} />
             : newsletterView ? <NewsletterSubscribers requestedPage={params.page} />
+            : editProductView ? <ExistingProductEditor key={requestedProduct} initialId={requestedProduct} />
+            : promotionsView ? <Suspense key={JSON.stringify([createPromotion, params.cursor])} fallback={<p role="status">טוענים מבצעים…</p>}>
+              <Promotions create={createPromotion} cursor={typeof params.cursor === "string" ? params.cursor : undefined} />
+            </Suspense>
             : newProductView ? <NewProductForm categories={storefrontCategories(CATS, store.categoryPlacements)}
               brands={uniqueBrandNames([...BRANDS.map(brand => brand.name), ...catalog.products.flatMap(product => product.brand ? [product.brand] : [])]).sort((a, b) => a.localeCompare(b, "he"))} />
             : !tab ? <StoreOverview store={store} products={catalog.products} />

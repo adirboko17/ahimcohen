@@ -38,7 +38,7 @@ export function CheckoutView() {
             בדקו את הפריטים בהזמנה. אפשר לשנות צבע, מידה וכמות לפני המעבר לתשלום.
           </p>
           <p className="muted" style={{ margin: 0, fontSize: 16, lineHeight: 1.6 }}>
-            הכתובת, המשלוח ואמצעי התשלום ייבחרו בקופה המאובטחת של Shopify.
+            הכתובת, המשלוח ואמצעי התשלום ייבחרו בקופה המאובטחת של Shopify. אפשר להזין שם גם קוד קופון.
           </p>
           <CheckoutButton onPendingChange={setPaying} />
         </div>

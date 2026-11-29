@@ -218,6 +218,8 @@ export type SupplierShopifyProduct = {
   tags: string[];
   source: { value: string } | null;
   description: string;
+  manualTitle?: { jsonValue: boolean } | null;
+  manualDescription?: { jsonValue: boolean } | null;
   collections: Connection<{ id: string }>;
   media: Connection<Media>;
   variants: Connection<{
@@ -228,6 +230,8 @@ export type SupplierShopifyProduct = {
     source: { value: string } | null;
     availability: { value: string } | null;
     syncedPrice?: { jsonValue: { regular: number; price: number } } | null;
+    manualPrice?: { jsonValue: boolean } | null;
+    manualSku?: { jsonValue: boolean } | null;
     price: string;
     compareAtPrice: string | null;
     sku: string;
@@ -237,7 +241,9 @@ export type SupplierShopifyProduct = {
 };
 const variantFields = `id sku price compareAtPrice inventoryPolicy inventoryItem{tracked} sellableOnlineQuantity selectedOptions{name value} media(first:1){nodes{id}}
       source:metafield(namespace:"ahim_supplier",key:"variant_id"){value} availability:metafield(namespace:"ahim_supplier",key:"source_availability"){value}
-      syncedPrice:metafield(namespace:"ahim_supplier",key:"synced_price"){jsonValue}`;
+      syncedPrice:metafield(namespace:"ahim_supplier",key:"synced_price"){jsonValue}
+      manualPrice:metafield(namespace:"ahim_admin",key:"manual_price"){jsonValue}
+      manualSku:metafield(namespace:"ahim_admin",key:"manual_sku"){jsonValue}`;
 const draftPage = "pageInfo{hasNextPage endCursor}";
 const mediaFields = "id status alt ... on MediaImage{image{url}}";
 
@@ -245,6 +251,8 @@ export async function readDraft(identifier: { id: string } | { handle: string })
   const { productByIdentifier } = await adminGraphQL<{ productByIdentifier: SupplierShopifyProduct | null }>(
     `query VerifySupplierDraft($identifier:ProductIdentifierInput!){
     productByIdentifier(identifier:$identifier){id status title vendor tags description source:metafield(namespace:"ahim_supplier",key:"product_id"){value}
+    manualTitle:metafield(namespace:"ahim_admin",key:"manual_title"){jsonValue}
+    manualDescription:metafield(namespace:"ahim_admin",key:"manual_description"){jsonValue}
     collections(first:40){${draftPage} nodes{id}} media(first:40){${draftPage} nodes{${mediaFields}}}
     variants(first:50){${draftPage} nodes{${variantFields}}}}}`,
     { identifier },
@@ -370,6 +378,7 @@ export async function repairImportedSalePrices(row: Preview, product: SupplierSh
     const variant = bySource.get(expected.id);
     const price = expected.regular.toFixed(2);
     if (!variant) throw new Error("חסרה וריאציה מקושרת ב־Shopify.");
+    if (variant.manualPrice?.jsonValue === true) return [];
     if (variant.compareAtPrice === null && Number(variant.price) === Number(price)) return [];
     // Only update prices that still match the prices approved by the old import.
     if (Number(variant.price) !== expected.price || Number(variant.compareAtPrice) !== expected.regular)
@@ -435,10 +444,10 @@ export function verifyDraft(
   checkAvailability = true,
 ) {
   if (
-    draft.title !== p.title ||
+    (draft.manualTitle?.jsonValue !== true && draft.title !== p.title) ||
     draft.vendor !== productBrand(p) ||
     (!!productBrand(p) && !draft.tags.includes(productBrand(p))) ||
-    p.description.some((line) => !draft.description.includes(line)) ||
+    (draft.manualDescription?.jsonValue !== true && p.description.some((line) => !draft.description.includes(line))) ||
     collectionIds.some((id) => !draft.collections.nodes.some((c) => c.id === id))
   ) {
     throw new Error("פרטי הטיוטה או השיוך לאוספים שונים מהתצוגה המקדימה.");
@@ -460,9 +469,9 @@ export function verifyDraft(
       !result ||
       !image ||
       result.media.nodes[0]?.id !== image.id ||
-      (result.sku || "") !== v.sku ||
-      Number(result.price) !== v.price ||
-      Number(result.compareAtPrice) !== (v.regular > v.price ? v.regular : 0) ||
+      (result.manualSku?.jsonValue !== true && (result.sku || "") !== v.sku) ||
+      (result.manualPrice?.jsonValue !== true && (Number(result.price) !== v.price ||
+        Number(result.compareAtPrice) !== (v.regular > v.price ? v.regular : 0))) ||
       (checkAvailability && result.availability?.value !== (v.available ? "in_stock" : "out_of_stock")) ||
       result.selectedOptions.length !== Object.keys(v.options).length ||
       result.selectedOptions.some((o) => v.options[o.name] !== o.value)

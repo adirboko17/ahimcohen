@@ -156,6 +156,8 @@
   .admin-bundle-tier-visibility .admin-check { flex-basis: 100%; }
 }
 .admin-fields { display: grid; gap: 15px; padding: var(--form-padding); }
+.admin-promotion-exclusions { display: grid; gap: 8px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.admin-promotion-exclusions legend { margin-block-end: 6px; font-weight: 700; }
 .admin-set-editor > .admin-product-field { padding: var(--form-padding); }
 .admin-set-editor > form { border-top: 1px solid var(--admin-border); }
 .admin-set-editor .set-preview, .admin-set-editor .set-extra { display: grid; gap: 10px; }

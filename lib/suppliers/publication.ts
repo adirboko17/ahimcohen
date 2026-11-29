@@ -108,7 +108,7 @@ export function stockPlan(product: SupplierShopifyProduct, fresh: SupplierProduc
     const before = variant.availability?.value === "in_stock" ? true : variant.availability?.value === "out_of_stock" ? false : null;
     return {
       id: variant.id, policy, value,
-      ...(match && typeof match.sku === "string" && match.sku !== (variant.sku ?? "") ? { supplierSku:match.sku } : {}),
+      ...(match && variant.manualSku?.jsonValue !== true && typeof match.sku === "string" && match.sku !== (variant.sku ?? "") ? { supplierSku: match.sku } : {}),
       options: match?.options ?? Object.fromEntries(variant.selectedOptions.map(option => [option.name, option.value])), before, after: available,
       changed: variant.inventoryPolicy !== policy || variant.availability?.value !== value,
       sellable: available || variant.sellableOnlineQuantity > 0,
