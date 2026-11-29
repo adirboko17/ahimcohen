@@ -1,0 +1,220 @@
+.page {
+  padding-block-start: clamp(24px, 4vw, 52px);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+  gap: 20px;
+}
+
+.contact {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border: 1px solid #e4e4df;
+  background: #f6f6f3;
+  padding: clamp(28px, 4.3vw, 64px);
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(70px, 8vw, 120px);
+  line-height: .88;
+}
+
+.title::after {
+  display: block;
+  width: 58px;
+  height: 5px;
+  margin-block-start: 20px;
+  background: var(--yellow);
+  content: "";
+}
+
+.intro {
+  max-width: 30ch;
+  margin: 16px 0 28px;
+  color: var(--muted);
+  font-size: clamp(18px, 1.7vw, 23px);
+  line-height: 1.45;
+}
+
+.actions {
+  display: grid;
+  gap: 10px;
+}
+
+.action {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 15px;
+  min-height: 78px;
+  padding: 11px 14px;
+  border: 1px solid #deded9;
+  background: #fff;
+  transition: border-color .18s, background .18s;
+}
+
+.action:hover {
+  border-color: #111;
+  background: #fffde9;
+}
+
+.action:focus-visible,
+.directions:focus-visible,
+.related a:focus-visible {
+  outline: 2px solid #111;
+  outline-offset: 3px;
+}
+
+.icon {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  background: var(--yellow);
+}
+
+.actionText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  justify-items: start;
+  line-height: 1.17;
+}
+
+.actionLabel {
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.phone,
+.email {
+  color: var(--ink);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.phone { font-size: clamp(21px, 2.2vw, 30px); }
+.email { font-size: clamp(17px, 1.8vw, 24px); }
+.arrow { display: grid; place-items: center; }
+
+.envelope {
+  position: relative;
+  display: block;
+  width: 21px;
+  height: 15px;
+  border: 1.7px solid currentColor;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.envelope::before {
+  position: absolute;
+  top: -8px;
+  left: 3px;
+  width: 11px;
+  height: 11px;
+  border: solid currentColor;
+  border-width: 0 1.7px 1.7px 0;
+  transform: rotate(45deg);
+  content: "";
+}
+
+.branch {
+  display: grid;
+  grid-template-rows: minmax(260px, 1fr) auto;
+  min-width: 0;
+  background: #111;
+  color: #fff;
+}
+
+.photo {
+  position: relative;
+  overflow: hidden;
+  background: #383732;
+}
+
+.photo img {
+  position: absolute;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+
+.branchDetails {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: clamp(23px, 3vw, 40px);
+  border-block-start: 4px solid var(--yellow);
+}
+
+.branchTitle {
+  margin: 0 0 7px;
+  font-size: clamp(35px, 4vw, 54px);
+  line-height: .92;
+}
+
+.address, .visit { margin: 0; }
+.address { font-size: 20px; font-weight: 800; }
+.visit { margin-block-start: 2px; color: #d5d5d0; font-size: 16px; }
+
+.directions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 15px;
+  background: var(--yellow);
+  color: #111;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.directions svg { width: 20px; height: 20px; }
+.directions:hover { background: #ffe050; }
+.directions:focus-visible { outline-color: #fff; }
+
+.related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin-block-start: 22px;
+  border-block-start: 1px solid #e4e4df;
+  padding-block-start: 10px;
+}
+
+.related a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding-inline: 2px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.related a:hover { text-decoration: underline; }
+.related a svg { width: 17px; height: 17px; }
+
+@media (max-width: 750px) {
+  .grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .contact { padding: clamp(15px, 5.3vw, 32px); }
+  .title { font-size: clamp(63px, 15vw, 91px); }
+  .title::after { margin-block-start: 13px; }
+  .intro { margin-block: 12px 20px; }
+  .action { min-height: 69px; gap: 9px; padding: 9px; }
+  .icon { width: 38px; height: 38px; }
+  .icon > svg { width: 21px; height: 21px; }
+  .branch { grid-template-rows: clamp(185px, 57vw, 295px) auto; }
+  .photo img { object-position: center 42%; }
+}
