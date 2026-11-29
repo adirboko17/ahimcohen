@@ -83,7 +83,12 @@ export async function indexShopifyPage(read: Reader, site: Site) {
 
 type SourceVariant = {id:string; sku:string|null; availableForSale:boolean; currentlyNotInStock:boolean;
   price:Money; compareAtPrice:Money|null; selectedOptions:{name:string;value:string}[]; image:{url:string}|null};
-const productFields = `id title handle vendor description productType requiresSellingPlan options { name values }
+function workerModel(domain: string, tags: unknown) {
+  if (!isWorker(domain) || !Array.isArray(tags)) return;
+  const models = new Set(tags.flatMap(tag => /^c-([a-z0-9_-]+)$/i.exec(String(tag).trim())?.[1] ?? []));
+  return models.size === 1 ? [...models][0] : undefined;
+}
+const productFields = `id title handle vendor description productType requiresSellingPlan tags options { name values }
   variants(first:100,after:$variants) @include(if:$getVariants) {
     nodes { id sku availableForSale currentlyNotInStock selectedOptions{name value} price{amount currencyCode}
       compareAtPrice{amount currencyCode} image{url} } ${pageInfo}

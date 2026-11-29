@@ -27,6 +27,13 @@ export default function nextConfig(phase: string): NextConfig {
         headers: [{ key: "X-Robots-Tag", value: "noindex" }],
       }];
     },
+    async redirects() {
+      return [{
+        source: "/admin/:section(orders|draft_orders)/:path*",
+        destination: "https://admin.shopify.com/store/ahim-cohenn/:section/:path*",
+        permanent: false,
+      }];
+    },
     outputFileTracingRoot: path.join(process.cwd()),
     outputFileTracingIncludes: { "/*": ["./.generated/catalog-bootstrap.json"] },
   };

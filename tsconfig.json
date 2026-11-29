@@ -37,7 +37,8 @@
     ".next-dev/turbopack-3108/types/**/*.ts",
     ".next-dev/webpack-3100/types/**/*.ts",
     ".next/types/**/*.ts",
-    "next-env.d.ts"
+    "next-env.d.ts",
+    ".next-dev/turbopack-3917/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"
