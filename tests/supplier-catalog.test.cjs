@@ -842,6 +842,22 @@ test("a scoped Shopify pull reads additional collections on products already sel
   assert.deepEqual(result.categoryIds, ["1", "2"]);
   assert.equal(result.productType, "Work boots");
 });
+test("Worker sizes share the model from the c- tag as their SKU", async () => {
+  const { readShopifyProduct } = moduleFor("shopify-source", { "server-only": {}, "./public-source": {}, "./catalog-model": moduleFor("catalog-model"), "@/lib/brands": siteBrands });
+  const page = nodes => ({ nodes, pageInfo: { hasNextPage: false, endCursor: null } });
+  const size = (id, value, sku) => ({ id: "gid://shopify/ProductVariant/" + id, sku, price: { amount: "199", currencyCode: "ILS" },
+    availableForSale: true, currentlyNotInStock: false, selectedOptions: [{ name: "Size", value }] });
+  const scan = (domain, tags) => readShopifyProduct(async () => ({ data: { data: { product: {
+    id: "gid://shopify/Product/42", handle: "boot", title: "Boot", tags, options: [{ name: "Size", values: ["39", "40"] }],
+    images: page([{ url: "https://cdn.shopify.com/boot.jpg" }]),
+    variants: page([size(1, "39", "15661239"), size(2, "40", "15661240")]),
+  } } } }), domain, "42", "ILS", []);
+  const skus = async (...args) => (await scan(...args)).variants.map(v => v.sku);
+  assert.deepEqual(await skus("worker.co.il", ["1566", "636220", "c-1566", "OUTLET"]), ["1566", "1566"]);
+  assert.deepEqual(await skus("worker.co.il", ["1566"]), ["15661239", "15661240"]);
+  assert.deepEqual(await skus("worker.co.il", ["c-1566", "c-1565"]), ["15661239", "15661240"]);
+  assert.deepEqual(await skus("example.com", ["c-1566"]), ["15661239", "15661240"]);
+});
 test("Worker siblings share one stable model and retain the exact source variants for checkout and stock", () => {
   const { groupWorkerProducts } = moduleFor("shopify-source", {"server-only":{}, "./public-source":{}, "./catalog-model":moduleFor("catalog-model")});
   const shirt = (id, color, sku, available) => ({
