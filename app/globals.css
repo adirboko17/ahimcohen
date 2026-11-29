@@ -123,6 +123,7 @@ img { max-width: 100%; }
   display: flex;
   align-items: stretch;
   justify-content: center;
+  justify-content: safe center;
   gap: clamp(16px, 2vw, 32px);
   font-size: 15px;
   font-weight: 600;
@@ -138,6 +139,14 @@ img { max-width: 100%; }
   box-shadow: inset 0 -3px 0 transparent; display: flex; align-items: center; font-weight: 600; font-size: 15px;
 }
 .nav-link.on { box-shadow: inset 0 -3px 0 #111; }
+.nav-link.offers-nav-link { flex: none; }
+.nav-link.offers-nav-link > span {
+  display: inline-flex; align-items: center; min-height: 28px; padding-inline: 12px;
+  background: var(--yellow); color: var(--ink); font-weight: 800;
+}
+.nav-link.offers-nav-link:hover > span { background: #ffe458; }
+.nav-link.offers-nav-link[aria-current="page"] > span { box-shadow: inset 0 -2px var(--ink); }
+.offers-nav-link:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
 .mega {
   position: absolute; top: 100%; right: 0; left: 0; background: #fff;
   border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
@@ -2075,7 +2084,7 @@ body:has(.business-page) .site-footer { margin-top: 48px; }
   .mobile-filter-sheet, .mobile-filter-sheet.is-closing { transition: none; }
 }
 
-.store-skip, .access-launch {
+.store-skip {
   position: fixed;
   inset-inline-end: max(12px, env(safe-area-inset-left));
   background: #171715;
@@ -2088,22 +2097,62 @@ body:has(.business-page) .site-footer { margin-top: 48px; }
 .store-skip { top: 8px; z-index: 100; transform: translateY(-160%); }
 .store-skip:focus { transform: none; }
 #store-content, #cancellation { scroll-margin-top: 8rem; }
-.access-launch { bottom: max(18px, env(safe-area-inset-bottom)); z-index: 44; min-height: 44px; }
+.access-launch {
+  position: fixed; z-index: 44; left: max(16px, env(safe-area-inset-left));
+  bottom: max(18px, env(safe-area-inset-bottom)); display: grid; place-items: center;
+  width: 50px; height: 50px; padding: 0; border: 2px solid var(--ink); border-radius: 50%;
+  background: var(--yellow); color: var(--ink); box-shadow: 0 3px 12px rgb(0 0 0 / 24%);
+}
+.access-launch:hover { background: #ffe458; }
 @media (max-width: 767px) {
   .access-launch { bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
 .access-dialog {
-  margin: auto; width: min(28rem, calc(100% - 2rem)); max-height: 85dvh;
-  padding: 20px; overflow: auto; color: #171715; background: white;
-  border: 1px solid #555; border-radius: 12px; text-align: start;
+  position: fixed; inset: auto auto max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  margin: 0; width: min(23rem, calc(100% - max(16px, env(safe-area-inset-left)) - max(16px, env(safe-area-inset-right))));
+  max-width: none; max-height: calc(100dvh - max(18px, env(safe-area-inset-bottom)) - max(12px, env(safe-area-inset-top)));
+  padding: 0; overflow: auto; overscroll-behavior: contain; color: var(--ink); background: var(--paper);
+  border: 1px solid #b7b7ae; border-radius: 18px; box-shadow: 0 14px 52px rgb(0 0 0 / 32%);
 }
-.access-dialog::backdrop { background: rgb(0 0 0 / 55%); }
-.access-dialog header, .access-dialog label { display: flex; align-items: center; gap: 12px; }
-.access-dialog header { justify-content: space-between; margin-bottom: 12px; }
-.access-dialog button { padding: 8px 12px; min-height: 44px; }
-.access-dialog label { min-height: 44px; cursor: pointer; }
-.access-dialog input { width: 20px; height: 20px; }
-.access-dialog p { margin-block: 12px; }
+.access-dialog::backdrop { background: rgb(0 0 0 / 36%); }
+.access-dialog-header {
+  display: flex; align-items: center; gap: 10px; padding: 14px 16px;
+  background: var(--ink); color: #fff; border-bottom: 3px solid var(--yellow);
+}
+.access-dialog-symbol {
+  display: grid; place-items: center; flex: none; width: 36px; height: 36px;
+  background: var(--yellow); color: var(--ink); border-radius: 50%;
+}
+.access-dialog-symbol svg { width: 22px; height: 22px; }
+.access-dialog-header h2 { margin: 0; flex: 1; font-size: 23px; line-height: 1.2; }
+.access-close {
+  display: grid; place-items: center; flex: none; width: 44px; height: 44px;
+  padding: 0; border: 1px solid #7b7b74; border-radius: 50%; background: transparent;
+}
+.access-close:hover { background: #393936; }
+.access-dialog-body { padding: 16px; }
+.access-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.access-option {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
+  min-height: 104px; padding: 13px 12px; border: 1px solid #b7b7ae; border-radius: 12px;
+  background: #fff; text-align: start; font-weight: 750; line-height: 1.2;
+}
+.access-option:hover { border-color: var(--ink); }
+.access-option[aria-pressed="true"] { border-color: var(--ink); background: var(--yellow-soft); }
+.access-option-description { color: var(--muted); font-size: 14px; font-weight: 500; }
+.access-option-check {
+  position: absolute; inset-block-start: 10px; inset-inline-end: 10px; display: grid; place-items: center;
+  width: 20px; height: 20px; border-radius: 50%; background: var(--ink); color: var(--yellow);
+}
+.access-zoom { margin: 14px 0 0; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.access-zoom kbd { display: inline-block; font-size: .9em; white-space: nowrap; }
+.access-dialog-footer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px;
+  padding: 9px 16px; border-top: 1px solid var(--line); background: #fff; font-size: 14px; font-weight: 750;
+}
+.access-dialog-footer a { display: inline-flex; align-items: center; min-height: 44px; }
+.access-reset { min-height: 44px; padding: 0 11px; border: 1px solid #b7b7ae; border-radius: 8px; background: #fff; }
+.access-reset:hover { border-color: var(--ink); background: var(--paper); }
 .access-dialog a, .policy-note a, .legal-contact a, .legal-cancellation a, .site-footer .cancel-link { text-decoration: underline; text-underline-offset: .17em; }
 .site-footer .cancel-link { font-weight: 800; }
 .policy-note { font-size: 15px; line-height: 1.55; margin-block: 8px; }

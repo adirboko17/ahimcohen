@@ -115,7 +115,6 @@ export function AccountView() {
         {account.loading || account.email ? <p role="status">פותחים את האזור האישי…</p> :
           !account.client ? <p role="status">הכניסה לחשבון אינה זמינה כרגע. נסו שוב בהמשך.</p> :
           <form onSubmit={submit} className={styles.form}>
-            {!recipient && <p className="policy-note">פתיחת חשבון היא לבחירתכם. כתובת המייל משמשת את האחים כהן ואת שירות האימות לשליחת קוד ולזיהוי ההזמנות שלכם. <a href="/info/privacy">מדיניות פרטיות וזכויות עיון ותיקון</a></p>}
             <p className={styles.hint} aria-live="polite">{recipient
               ? <>שלחנו קוד חד־פעמי לכתובת <bdi>{recipient}</bdi>.</>
               : "נשלח לכם קוד חד־פעמי למייל. בכניסה הראשונה ייפתח עבורכם חשבון."}</p>
@@ -154,8 +153,12 @@ export function AccountView() {
               </button>
               <button type="button" disabled={!!busy} onClick={() => { setRecipient(""); setDigits(emptyDigits()); setError(""); }}>שינוי כתובת מייל</button>
             </div>}
+            {error && <p className="err" role="alert">{error}</p>}
+            {!recipient && <p className={styles.privacy}>
+              פתיחת חשבון היא לבחירתכם. כתובת המייל משמשת את האחים כהן ואת שירות האימות לשליחת קוד ולזיהוי ההזמנות שלכם.{" "}
+              <a href="/info/privacy">מדיניות פרטיות וזכויות עיון ותיקון</a>
+            </p>}
           </form>}
-        {error && <p className="err" role="alert">{error}</p>}
       </section>
       <aside className={`panel dark ${styles.benefits}`} aria-labelledby="account-benefits-heading">
         <h2 id="account-benefits-heading" className="k">באזור האישי</h2>

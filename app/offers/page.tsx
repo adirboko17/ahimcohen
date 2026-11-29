@@ -6,7 +6,7 @@ import { storefrontCanonical } from "@/lib/storefront-seo";
 
 export const metadata: Metadata = {
   title: "המבצעים שלנו",
-  description: "מוצרים במחירי מבצע, באנדלים והנחות כמות באחים כהן.",
+  description: "כל המבצעים של האחים כהן, כולל מוצרים במחיר מבצע ומבצעי כמות.",
   alternates: storefrontCanonical("/offers"),
 };
 

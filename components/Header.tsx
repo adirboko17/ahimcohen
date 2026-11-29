@@ -162,6 +162,10 @@ export function Header() {
         <div className="nav-wrap">
           <div className="nav-clip">
             <nav className="main-nav scroller">
+              <Link href="/offers" className="nav-link offers-nav-link" aria-current={path === "/offers" ? "page" : undefined}
+                onFocus={() => setMega(null)} onMouseEnter={() => setMega(null)} onClick={() => setMega(null)}>
+                <span>מבצעים</span>
+              </Link>
               <span className="nav-key-help" id="category-key-help">לחצו על חץ למטה למעבר לתתי הקטגוריות.</span>
               {categories.filter((c) => c.id !== "redback").map((c) => (
                 <Link

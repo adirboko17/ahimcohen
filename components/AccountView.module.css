@@ -6,9 +6,11 @@
 .benefits dt { font-size: 17px; font-weight: 800; }
 .benefits dd { margin: 4px 0 0; color: #c8c8c3; font-size: 15px; line-height: 1.5; }
 .hint { margin: 0; color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; }
-.hero h1 { margin: 0; line-height: 1; font-size: clamp(42px, 5vw, 58px); }
-.form { display: grid; gap: 20px; }
+.privacy { padding-top: 14px; border-top: 1px solid #e3e3dc; color: var(--muted); font-size: 14px; }
+.privacy a { color: var(--ink); text-decoration: underline; text-underline-offset: .16em; }
+.form { display: grid; gap: 14px; }
 .form input[type="email"] { text-align: right; }
+.form input[type="email"] { min-width: 0; width: 100%; border-radius: 6px; font-size: 16px; }
 .codeField { border: 0; padding: 0; margin: 0; min-width: 0; }
 .codeField legend { padding: 0; margin-bottom: 9px; font-size: 15px; font-weight: 700; }
 .digits { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: clamp(5px, 1.6vw, 10px); }
@@ -26,6 +28,7 @@
 .dashboard { width: min(calc(100% - 2 * var(--gutter)), 960px); margin: clamp(28px, 5vw, 64px) auto; }
 .hero { display: grid; grid-template-columns: 1.2fr 1fr; align-items: stretch; overflow: hidden; background: #171817; color: #fff; border-radius: 14px; }
 .hero > div:first-child { padding: clamp(28px, 4vw, 52px); align-self: center; }
+.hero h1 { margin: 0; line-height: 1; font-size: clamp(42px, 5vw, 58px); }
 .hero h1::before { content: ""; display: block; background: var(--yellow); width: 36px; height: 4px; margin-bottom: 16px; }
 .hero p { margin: 12px 0 0; color: #e5e5db; overflow-wrap: anywhere; }
 .heroImage { background: center / cover url("/images/hero/parkes-workshop.webp"); }

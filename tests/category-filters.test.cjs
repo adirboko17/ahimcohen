@@ -32,7 +32,7 @@ function load(file, dependencies = {}) {
       : name === "./PromotionBadge" ? load("components/PromotionBadge.tsx", { "./icons": load("components/icons.tsx") })
       : name === "./SoldOutBadge" ? load("components/SoldOutBadge.tsx")
       : name === "./AccountLink" ? { AccountLink: ({ children }) => children }
-      : name === "@/lib/use-store-dialog" ? { useStoreDialog: () => {} }
+      : name === "@/lib/use-store-dialog" ? load("lib/use-store-dialog.ts")
       : name === "@/lib/brands" ? load("lib/brands.ts")
       : name === "@/lib/storefront-seo" ? load("lib/storefront-seo.ts", {
         "./brands": load("lib/brands.ts"), "./storefront-support": load("lib/storefront-support.ts"),
@@ -682,6 +682,11 @@ test("general offers show both current product discounts and quantity offers", (
   assert.match(html, /role="status">2 מוצרים/);
   assert.match(html, /aria-label="מיון מבצעים"/);
   assert.doesNotMatch(html, /offers-empty/);
+
+  products = [quantityOnly];
+  const quantity = renderToStaticMarkup(React.createElement(QuantityOffersView, { showProductDiscounts: true }));
+  assert.match(quantity, /href="\/p\/quantity-only\?quantity-offer=1"/);
+  assert.doesNotMatch(quantity, /offers-empty/);
 
   products = [];
   const empty = renderToStaticMarkup(React.createElement(QuantityOffersView, { showProductDiscounts: true }));
