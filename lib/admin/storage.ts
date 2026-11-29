@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
+import { revalidateTag, unstable_cache } from "next/cache";
 import { shopDomain } from "@/lib/shopify/config";
 import { adminDatabase, adminRequest, previewAdminDatabase } from "./database";
 import { DEFAULT_HERO, type AdminStore } from "./models";
@@ -12,6 +13,15 @@ const initial = (): AdminStore => ({
   sets: [],
   bundles: [], offers: [], hiddenQuantityOffers: [], labels: [], reviews: [], links: [], sales: [], heroes: [DEFAULT_HERO], activeHero: DEFAULT_HERO.id,
 });
+
+const adminStoreTag = "admin-store";
+
+// Every write goes through changeAdminStore, which expires this tag after saving.
+const readSavedSettings = unstable_cache(async (shop: string) => {
+  const response = await adminRequest(settingsPath, {}, { shop_domain: "eq." + shop, select: "settings" });
+  const [row] = await response.json() as { settings: Partial<AdminStore> }[];
+  return row?.settings ?? null;
+}, ["admin-store-v1"], { revalidate: 60, tags: [adminStoreTag] });
 
 export const readAdminStore = cache(async (): Promise<AdminStore> => {
   const db = adminDatabase();
@@ -34,9 +44,7 @@ export const readAdminStore = cache(async (): Promise<AdminStore> => {
       businessQuoteProductIds: settings?.businessQuoteProductIds ?? undefined,
     };
   }
-  const response = await adminRequest(settingsPath, {}, { shop_domain: "eq." + shopDomain(), select: "settings" }, db);
-  const [row] = await response.json() as { settings: Partial<AdminStore> }[];
-  return { ...initial(), ...row?.settings };
+  return { ...initial(), ...await readSavedSettings(shopDomain()) };
 });
 
 export class AdminEditBusy extends Error {}
@@ -63,6 +71,7 @@ export async function changeAdminStore(change: (store: AdminStore) => void | Pro
     await adminRequest(settingsPath, { method: "PATCH", body: JSON.stringify(release) }, filter).catch(() => {});
     throw error;
   }
+  revalidateTag(adminStoreTag);
 }
 
 export function upsert<T extends { id: string }>(items: T[], value: T) {

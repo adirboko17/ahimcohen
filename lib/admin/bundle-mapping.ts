@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { cache } from "react";
+import { revalidateTag, unstable_cache } from "next/cache";
 import { shopDomain } from "@/lib/shopify/config";
 import { adminDatabase, previewAdminDatabase } from "./database";
 import type { AdminBundle } from "./models";
@@ -41,11 +42,15 @@ export function fetchBundleMappings(sourceProductId?: string) {
 }
 
 let lastMappings: BundleMapping[] | undefined;
+const bundleMappingsTag = "bundle-mappings";
+
+const readSavedMappings = unstable_cache((_shop: string) => requestBundleMappings(),
+  ["bundle-mappings-v1"], { revalidate: 60, tags: [bundleMappingsTag] });
 
 // A slow Supabase response must not hide packs the storefront already showed.
 export const readBundleMappings = cache(async () => {
   try {
-    lastMappings = await requestBundleMappings(undefined, adminDatabase() ?? await previewAdminDatabase());
+    lastMappings = adminDatabase() ? await readSavedMappings(shopDomain()) : await requestBundleMappings(undefined, await previewAdminDatabase());
     return lastMappings;
   } catch (error) {
     if (lastMappings) return lastMappings;
@@ -61,4 +66,5 @@ export async function saveBundleMapping(mapping: BundleMapping) {
     body: JSON.stringify({ ...mapping, shop_domain: shopDomain() }),
   });
   if (!response.ok) throw new Error("לא ניתן לשמור את מיפוי הבאנדל ב־Supabase.");
+  revalidateTag(bundleMappingsTag);
 }

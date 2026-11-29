@@ -1,0 +1,32 @@
+{
+  "specVersion": "0.91",
+  "entries": [
+    {
+      "@context": "https://agenticresourcediscovery.org/context/v1",
+      "identifier": "urn:air:ahim-cohen.co.il:site-guide",
+      "displayName": "האחים כהן | Cohen Brothers",
+      "type": "text/markdown",
+      "url": "https://www.ahim-cohen.co.il/llms.txt",
+      "description": "מדריך לסוכני AI לאתר האחים כהן: חנות לבגדי עבודה, נעלי עבודה ובטיחות וציוד מיגון בבאר שבע, כולל קטגוריות, הזמנות לעסקים, משלוחים ושירות לקוחות.",
+      "tags": ["workwear", "safety-shoes", "safety-equipment", "ecommerce", "israel"],
+      "representativeQueries": [
+        "איפה אפשר לקנות נעלי בטיחות בבאר שבע",
+        "חנות בגדי עבודה עם רקמת לוגו לצוותים",
+        "ציוד מיגון וכפפות עבודה באונליין",
+        "where to buy workwear and safety boots in Israel"
+      ]
+    },
+    {
+      "@context": "https://agenticresourcediscovery.org/context/v1",
+      "identifier": "urn:air:ahim-cohen.co.il:sitemap",
+      "displayName": "מפת האתר - האחים כהן",
+      "type": "application/xml",
+      "url": "https://www.ahim-cohen.co.il/sitemap.xml",
+      "description": "רשימה עדכנית של כל דפי המוצרים, הקטגוריות ודפי המידע באתר.",
+      "representativeQueries": [
+        "רשימת כל המוצרים באתר האחים כהן",
+        "קטגוריות ביגוד מקצועי ומוצרי בטיחות"
+      ]
+    }
+  ]
+}

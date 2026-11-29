@@ -92,9 +92,11 @@ for (const kind of ["bundle", "quantity-offer"]) test(`managed ${kind} creates, 
 
 test("Supabase mapping requests use the server secret and scope each row to the Shopify shop", async () => {
   const requests = [];
+  const invalidated = [];
   const env = { SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "sb_secret_mock" };
   const { fetchBundleMappings, saveBundleMapping } = load("lib/admin/bundle-mapping.ts", {
     "server-only": {}, "@/lib/shopify/config": { shopDomain: () => "test.myshopify.com" },
+    "next/cache": { unstable_cache: fn => fn, revalidateTag: tag => invalidated.push(tag) },
     "./database": load("lib/admin/database.ts", { "server-only": {} }, undefined, env),
   }, async (url, init) => {
     requests.push({ url, init });
@@ -107,6 +109,7 @@ test("Supabase mapping requests use the server secret and scope each row to the 
   assert.equal(requests[0].init.headers.apikey, "sb_secret_mock");
   assert.equal(requests[1].init.headers.Prefer, "resolution=merge-duplicates,return=minimal");
   assert.equal(JSON.parse(requests[1].init.body).shop_domain, "test.myshopify.com");
+  assert.deepEqual(invalidated, ["bundle-mappings"]);
 });
 
 test("the isolated storefront preview reads saved bundles and mappings without enabling writes", async () => {
