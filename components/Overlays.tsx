@@ -6,7 +6,7 @@ import { PromotionBadge } from "./PromotionBadge";
 
 import Form from "next/form";
 import Link, { useLinkStatus } from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { FREE_SHIPPING, phOf, swatchColor, colorLabel } from "@/lib/catalog";
 import { useCatalog } from "@/lib/catalog-context";
@@ -306,7 +306,7 @@ function SearchModal({ closing, onExited }: { closing: boolean; onExited: () => 
       input?.blur();
     };
   }, [closing]);
-  const query = s.query.trim();
+  const query = useDeferredValue(s.query.trim());
   const results = useMemo(() => searchCatalogProducts(products, category, query), [products, category, query]);
   return (
     <div
@@ -332,7 +332,7 @@ function SearchModal({ closing, onExited }: { closing: boolean; onExited: () => 
           <p>מוצר, מותג או מק״ט - מתחילים כאן.</p>
         </div>
         <Form action="/search" prefetch={false} className="search-line" role="search" onSubmit={(event) => {
-          if (query) s.closeAll();
+          if (s.query.trim()) s.closeAll();
           else event.preventDefault();
         }}>
           <IconSearch size={26} />
