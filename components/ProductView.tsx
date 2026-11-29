@@ -15,6 +15,7 @@ import { fmt, priceFor, saleBadge } from "@/lib/pricing";
 import { accessoryColor, productRecommendations, setCartId, type ProductSet } from "@/lib/product-sets";
 import { productColorIndex, productGalleryImages } from "@/lib/product-selection";
 import { productSizeOptions, sizeLabel } from "@/lib/sizes";
+import { outlineModelSku, outlineSourceId } from "@/lib/suppliers/outline-model-sku";
 import { useStore } from "@/lib/store";
 import { IconCheck, IconFwd, IconPackages, IconPhone, IconPin, IconTruck } from "./icons";
 import { ProductTile } from "./ProductTile";
@@ -106,7 +107,10 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
 
   if (!p || !base) return null;
   const supplierVariants = /^ahim-(?:redback|[a-f0-9]{16})-\d+$/.test(p.id) && !!p.choices?.length;
-  const displaySku = p.colorGalleries || supplierVariants ? (!separateUnits && selectedOption ? variant?.sku : undefined) : p.sku;
+  const outlineId = outlineSourceId(p.id);
+  const modelSku = outlineId ? outlineModelSku(outlineId, p.name) : undefined;
+  const sharedModelSku = modelSku && p.choices?.length && p.choices.every(choice => choice.sku === modelSku) ? modelSku : undefined;
+  const displaySku = sharedModelSku ?? (p.colorGalleries || supplierVariants ? (!separateUnits && selectedOption ? variant?.sku : undefined) : p.sku);
   const brand = brandByName(p?.brand);
   const ratings = reviewSummary(reviews);
   const sizeLabels = sizeOptions.map((option) => option.label);

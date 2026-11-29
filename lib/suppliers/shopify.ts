@@ -7,6 +7,7 @@ import { type SupplierProduct } from "./redback";
 import { reserveDraft, saveCorrectedDraftBrand, saveCorrectedDraftPrices, saveDraftId, saveVerification, type Preview } from "./storage";
 
 import { originalPriceSnapshot, pricedProduct, productBrand, productDomain, supplierImportExcluded, supplierKey } from "./catalog-model";
+import { outlineDomain, outlineModelSku } from "./outline-model-sku";
 import { publicBytes } from "./public-source";
 import { detectSupplierBrand } from "./brand";
 
@@ -324,6 +325,8 @@ export async function importDraft(row: Preview, collectionIds: string[], preview
   if (known && !draft) throw new Error("הטיוטה המקושרת אינה קיימת עוד. יש לבדוק אותה בשופיפיי.");
   if (!draft) {
     p = originalPriceSnapshot(p);
+    const modelSku = p.domain === outlineDomain ? outlineModelSku(p.id, p.title) : undefined;
+    if (modelSku) p = { ...p, variants: p.variants.map(variant => ({ ...variant, sku: modelSku })) };
     const token = await reserveDraft(row, p, collectionIds);
     const id = await createDraft(p, collectionIds, !row.import_token ? row.collection_ids.find(id => collectionIds.includes(id)) : undefined);
     await saveDraftId(row, id, token, collectionIds, p);

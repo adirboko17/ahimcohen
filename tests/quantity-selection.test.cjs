@@ -95,6 +95,7 @@ function productHarness(item = product, props = {}, packProduct, extras = []) {
     "@/lib/product-sets": load("lib/product-sets.ts", { "./product-recommendations": { complementaryAccessories: () => [], similarProducts: () => [] } }),
     "@/lib/pricing": { fmt: String, priceFor: (p, qty) => p.price * qty, saleBadge: () => "" },
     "@/lib/sizes": load("lib/sizes.ts"),
+    "@/lib/suppliers/outline-model-sku": load("lib/suppliers/outline-model-sku.ts"),
     "@/lib/quantity-offers": load("lib/quantity-offers.ts"),
     "@/lib/quantity-selection": { quantitySelection },
     "@/lib/store": { useScrollLock() {}, useStore: () => ({ cart: [], flash() {}, addMany: (items) => added.push(items) }) },
@@ -138,6 +139,19 @@ test("a Worker model only displays the SKU of the selected color and size", () =
   assert.equal(shown(tree).props.children,"10114M");
   addButton(tree).props.onClick();
   assert.deepEqual(app.added,[[[shirt.id,0,"M",1]]]);
+});
+
+test("an Outline model displays the SKU before and after choosing its size", () => {
+  const shirt = { ...product, id: "ahim-88aed4bee3453b51-2068", name: "102807 | Work jeans", colors: ["grey"],
+    sizes: ["S", "M"], deal: undefined, choices: ["S", "M"].map(size => ({
+      id: "grey-" + size, color: "grey", size, price: 29, available: true, sku: "102807",
+    })) };
+  const app = productHarness(shirt, { fromQuantityOffer: false });
+  const shownSku = tree => findElement(tree, node => node.type === "bdi" && node.props.children === "102807");
+  const before = app.render();
+  assert.ok(shownSku(before));
+  findElement(before, node => node.type === "button" && node.props.children === "M").props.onClick();
+  assert.ok(shownSku(app.render()));
 });
 
 test("a complete set adds its Shopify parent at the saved price, while a partial or hidden set cannot use it", () => {
