@@ -19,6 +19,8 @@ function load(filename) {
   }).outputText;
   const localRequire = name => {
     if (name === "server-only") return {}; // This entire process is server-only.
+    // Next's data cache only exists inside the Next server, and this process reads each value once.
+    if (name === "next/cache") return { unstable_cache: read => read, revalidateTag() {} };
     if (name.startsWith("@/")) return load(path.join(root, name.slice(2)));
     if (name.startsWith(".")) return load(path.resolve(path.dirname(filename), name));
     return require(name);
