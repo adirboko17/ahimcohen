@@ -811,9 +811,7 @@ img { max-width: 100%; }
 .quick:hover { background: #111; color: #fff; }
 .pt-actions { position: relative; }
 .nav-key-help { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.announcement { gap: 8px; height: auto; min-height: 38px; }
-.announcement-pause { flex: none; min-width: 30px; min-height: 28px; padding: 0; border: 1px solid currentColor; border-radius: 4px; background: transparent; font-weight: 800; }
-@media (prefers-reduced-motion: reduce) { .announcement-pause { display: none; } }
+.announcement { height: auto; min-height: 38px; }
 .desktop-header.nav-hidden .nav-wrap:focus-within { grid-template-rows: 1fr; }
 .desktop-header.nav-hidden .nav-wrap:focus-within .main-nav { transform: none; opacity: 1; }
 .search-line:focus-within, .directory-search:focus-within { outline: 2px solid #005fcc; outline-offset: 2px; }

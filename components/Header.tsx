@@ -45,9 +45,7 @@ function BrandsMenu({ onSelect }: { onSelect: () => void }) {
 
 export function Announcement() {
   const [i, setI] = useState(0);
-  const [paused, setPaused] = useState(false);
   useEffect(() => {
-    if (paused) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let timer: number;
     const sync = () => {
@@ -57,16 +55,9 @@ export function Announcement() {
     sync();
     motion.addEventListener("change", sync);
     return () => { window.clearInterval(timer); motion.removeEventListener("change", sync); };
-  }, [paused]);
+  }, []);
   const text = ANNOUNCEMENTS[i].replace("{thr}", fmt(FREE_SHIPPING));
-  return (
-    <div className="announcement">
-      <span>{text}</span>
-      <button className="announcement-pause" type="button" aria-label={paused ? "הפעלת החלפת ההודעות" : "עצירת החלפת ההודעות"} onClick={() => setPaused(!paused)}>
-        <span aria-hidden="true">{paused ? "▶" : "Ⅱ"}</span>
-      </button>
-    </div>
-  );
+  return <div className="announcement">{text}</div>;
 }
 
 export function Header() {
