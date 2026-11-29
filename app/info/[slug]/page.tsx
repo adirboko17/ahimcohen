@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { INFO } from "@/lib/catalog";
+import { ContactPage } from "./ContactPage";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -14,6 +15,7 @@ export default async function Page({ params }: Props) {
   const { slug } = await params;
   const page = INFO[slug];
   if (!Object.hasOwn(INFO, slug)) notFound();
+  if (slug === "contact") return <ContactPage title={page.title} />;
   const legal = ["terms", "privacy", "accessibility"].includes(slug);
   return (
     <main className="wrap" style={{ paddingTop: "clamp(28px, 5vw, 64px)" }}>
