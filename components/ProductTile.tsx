@@ -2,15 +2,17 @@
 
 import { ProductImage } from "./ProductImage";
 import { ProductBrand } from "./ProductBrand";
+import { PromotionBadge } from "./PromotionBadge";
 
 import Link from "next/link";
-import { phOf, swatchColor, colorLabel, type Product } from "@/lib/catalog";
+import { phOf, swatchColor, colorLabel, isProductSoldOut, type Product } from "@/lib/catalog";
 import { useCatalog } from "@/lib/catalog-context";
 import { uniqueColors } from "@/lib/colors";
 import { fmt, saleBadge } from "@/lib/pricing";
 import { fullPhotoProductIds } from "@/lib/product-tile-photos";
 import { useStore } from "@/lib/store";
 import { IconPlus } from "./icons";
+import { SOLD_OUT_LABEL, SoldOutBadge } from "./SoldOutBadge";
 
 export function ProductTile({ p, imageSrc, selectedColor, selectedSize, priority = false }: { priority?: boolean; p: Product; imageSrc?: string; selectedColor?: string; selectedSize?: string }) {
   const { openQuick } = useStore();
@@ -23,26 +25,28 @@ export function ProductTile({ p, imageSrc, selectedColor, selectedSize, priority
   const query = params.toString();
   const href = `/p/${p.id}${query ? `?${query}` : ""}`;
   const cols = uniqueColors(p.colors || []);
+  const soldOut = isProductSoldOut(p);
+  const promotionDetail = p.deal ? `${p.deal[0]} ב־${fmt(p.deal[1])}` : p.was ? saleBadge(p) : undefined;
   return (
     <article className="pt">
       <div className="pt-actions">
-      <Link href={href} className="pt-media" aria-label={p.name} data-image-fit={fullPhotoProductIds.has(p.id) ? "contain" : undefined}>
+      <Link href={href} className="pt-media" aria-label={soldOut ? `${p.name} · ${SOLD_OUT_LABEL}` : p.name} data-image-fit={fullPhotoProductIds.has(p.id) ? "contain" : undefined}>
         {img ? <ProductImage src={img} loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : "auto"} alt={p.name} /> : <div className="pt-ph k">{p.std ? p.std.join(" · ") : p.sku || catName}</div>}
         <div className="pt-badges">
-          {p.deal && <span className="badge y">{p.deal[0]} ב-{p.deal[1]} ₪</span>}
-          {p.was && <span className="badge b">{saleBadge(p)}</span>}
-          {!p.was && !p.deal && !!p.best && <span className="badge w">רב מכר</span>}
+          {soldOut ? <SoldOutBadge /> : null}
+          {p.promotion && <PromotionBadge kind={p.promotion} detail={promotionDetail} />}
+          {!p.promotion && !!p.best && <span className="badge w">רב מכר</span>}
         </div>
         <ProductBrand name={p.brand} />
       </Link>
-        <button
+        {!soldOut && <button
           className="quick"
           aria-label={`הוספה מהירה לסל · ${p.name}`}
           aria-haspopup="dialog"
           onClick={() => openQuick(p.id, { color: selectedColor, size: selectedSize })}
         >
           <IconPlus />
-        </button>
+        </button>}
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
         {p.promoLabel && <span className="badge y product-promo-label" dir="auto">{p.promoLabel}</span>}

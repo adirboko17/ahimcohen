@@ -92,12 +92,14 @@ for (const kind of ["bundle", "quantity-offer"]) test(`managed ${kind} creates, 
 
 test("Supabase mapping requests use the server secret and scope each row to the Shopify shop", async () => {
   const requests = [];
+  const env = { SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "sb_secret_mock" };
   const { fetchBundleMappings, saveBundleMapping } = load("lib/admin/bundle-mapping.ts", {
     "server-only": {}, "@/lib/shopify/config": { shopDomain: () => "test.myshopify.com" },
+    "./database": load("lib/admin/database.ts", { "server-only": {} }, undefined, env),
   }, async (url, init) => {
     requests.push({ url, init });
     return init.method ? new Response(null, { status: 201 }) : Response.json([]);
-  }, { SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "sb_secret_mock" });
+  }, env);
   await fetchBundleMappings("quantity-offer:סווטשירט-5-25");
   await saveBundleMapping({ source_product_id: "shirt", shopify_product_id: "gid://shopify/Product/100", revision: "test", variants: [] });
   assert.equal(requests[0].url.searchParams.get("shop_domain"), "eq.test.myshopify.com");
@@ -105,4 +107,49 @@ test("Supabase mapping requests use the server secret and scope each row to the 
   assert.equal(requests[0].init.headers.apikey, "sb_secret_mock");
   assert.equal(requests[1].init.headers.Prefer, "resolution=merge-duplicates,return=minimal");
   assert.equal(JSON.parse(requests[1].init.body).shop_domain, "test.myshopify.com");
+});
+
+test("the isolated storefront preview reads saved bundles and mappings without enabling writes", async () => {
+  const env = { NODE_ENV: "development", CATALOG_PREVIEW_ENV_FILE: "preview.env" };
+  const tier = { id: "pair", name: "Pair", items: [["shirt", 2]], total: 140, active: true, sourceVariantIds: ["shirt-m"] };
+  const requests = [];
+  let mapping;
+  const request = async (url, init) => {
+    requests.push({ url, init });
+    assert.equal(url.searchParams.get("shop_domain"), "eq.test.myshopify.com");
+    assert.equal(new Headers(init.headers).get("apikey"), "sb_secret_preview");
+    assert.equal(init.method ?? "GET", "GET");
+    if (url.pathname === "/rest/v1/ahim_admin_settings") {
+      assert.match(url.searchParams.get("select"), /bundles:settings->bundles,offers:settings->offers,hiddenQuantityOffers:settings->hiddenQuantityOffers/);
+      return Response.json([{ bundles: [tier], offers: null, hiddenQuantityOffers: ["hidden"], links: [{ id: "private" }] }]);
+    }
+    assert.equal(url.pathname, "/rest/v1/ahim_bundle_mappings");
+    return Response.json([mapping]);
+  };
+  const database = load("lib/admin/database.ts", {
+    "server-only": {}, "node:fs/promises": { readFile: async path => {
+      assert.equal(path, "preview.env");
+      return "SUPABASE_URL=https://example.supabase.co\nSUPABASE_SECRET_KEY=sb_secret_preview";
+    } },
+  }, request, env);
+  const models = load("lib/admin/models.ts");
+  const deps = { "server-only": {}, "./models": models, "./database": database, "@/lib/shopify/config": { shopDomain: () => "test.myshopify.com" } };
+  const storage = load("lib/admin/storage.ts", deps, request, env);
+  const mappings = load("lib/admin/bundle-mapping.ts", deps, request, env);
+  mapping = {
+    source_product_id: "shirt", shopify_product_id: "pack-id", revision: mappings.bundleRevision([tier]),
+    variants: [{ tierId: "pair", sourceVariantId: "shirt-m", variantId: "pack-m", price: 140 }],
+  };
+  const store = await storage.readAdminStore();
+  assert.deepEqual(store.bundles, [tier]);
+  assert.deepEqual(store.hiddenQuantityOffers, ["hidden"]);
+  assert.deepEqual(store.links, []);
+  const { managedBundleProducts } = load("lib/admin/bundle-catalog.ts", { ...deps, "./bundle-mapping": mappings });
+  const [pack] = await managedBundleProducts([{ id: "shirt", name: "Shirt", choices: [{ id: "shirt-m", available: true }] }], store.bundles);
+  assert.equal(pack.id, "bundle-cart-pair");
+  assert.equal(pack.price, 140);
+  assert.equal(pack.choices[0].id, "pack-m");
+  await assert.rejects(mappings.saveBundleMapping(mapping));
+  await assert.rejects(storage.changeAdminStore(() => assert.fail("preview cannot write settings")));
+  assert.equal(requests.length, 2);
 });

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { INFO } from "@/lib/catalog";
+import { storefrontCanonical } from "@/lib/storefront-seo";
 import { ContactPage } from "./ContactPage";
 import { LegalPage } from "./LegalPage";
 import { legalPolicy } from "./legal-content";
@@ -11,7 +12,13 @@ type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const policy = legalPolicy(slug);
-  return policy ? { title: policy.title, description: policy.description } : { title: INFO[slug]?.title || "מידע" };
+  const page = policy ?? (Object.hasOwn(INFO, slug) ? INFO[slug] : undefined);
+  if (!page) return { title: "מידע" };
+  return {
+    title: page.title,
+    description: policy?.description ?? INFO[slug]?.lead,
+    alternates: storefrontCanonical(`/info/${slug}`),
+  };
 }
 
 export default async function Page({ params }: Props) {

@@ -3,6 +3,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { hasStorefrontSubcategoryChanges, legacyOutdoorFootwearCategoryId, outdoorFootwear, storefrontSubcategory, storefrontSubcategoryParent } from "@/lib/category-placement";
 import { CategoryView } from "@/components/CategoryView";
 import { loadStorefrontCatalog, storefrontCategoryDefinition } from "@/lib/shopify/storefront-catalog";
+import { storefrontCanonical } from "@/lib/storefront-seo";
 
 type Props = { params: Promise<{ cat: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -13,7 +14,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (id === legacyOutdoorFootwearCategoryId) return { title: outdoorFootwear.sub };
   const catalog = await loadStorefrontCatalog();
   const category = catalog.categories.find((item) => item.id === id) ?? await storefrontCategoryDefinition(id);
-  return { title: category ? category.name : "קטגוריה" };
+  if (!category) return { title: "קטגוריה" };
+  return {
+    title: category.name,
+    description: `${category.name} באחים כהן. עיינו בדגמים, במידות ובמחירים והזמינו באתר או בקרו בסניף באר שבע.`,
+    alternates: storefrontCanonical(`/c/${encodeURIComponent(category.id)}`),
+  };
 }
 
 export default async function Page({ params, searchParams }: Props) {

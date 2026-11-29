@@ -2,6 +2,7 @@ import type { OrderLine } from "./types";
 import { bagsAndWallets, outdoorFootwear, reflectiveVests, socksAndUnderwear, winterOuterwear, workCoatsAndRobes, workShorts } from "./category-placement";
 
 export const FREE_SHIPPING = 299;
+export const DELIVERY_BUSINESS_DAYS = 10;
 
 const H = "https://ahim-cohen.co.il/cdn/shop/files/";
 export const IM = {
@@ -54,8 +55,10 @@ export type Product = {
   sub: string;
   price: number;
   was?: number;
+  saleVariant?: Pick<VariantChoice, "price" | "color" | "size" | "image"> & { regular: number };
   deal?: [number, number];
   promoLabel?: string;
+  promotion?: "sale" | "quantity";
   colors: string[];
   sizes: string[];
   sku?: string;
@@ -157,25 +160,6 @@ export const ORDERS: DemoOrder[] = [
 ];
 
 export const INFO: Record<string, { title: string; lead: string; blocks: { h: string; p: string }[] }> = {
-  shipping: {
-    title: "משלוחים והחזרות",
-    lead: "משלוח עד הבית או איסוף מהסניף בבאר שבע.",
-    blocks: [
-      { h: "משלוח עד הבית", p: "משלוח חינם בהזמנות מעל 299 ₪. מתחת לסכום הזה עלות המשלוח נקבעת לפי היעד ותופיע לפני התשלום." },
-      { h: "איסוף מהסניף", p: "אפשר לאסוף מהסניף בהפועלים 20, באר שבע, בלי עלות. מוזמנים להגיע למדוד לפני שמזמינים." },
-      { h: "החזרות", p: "אפשר למסור הודעת ביטול בדרכים המפורטות בתקנון. שם תמצאו את מועדי הביטול, אופן החזרת המוצר וההחזר הכספי." },
-    ],
-  },
-  faq: {
-    title: "שאלות נפוצות",
-    lead: "תשובות קצרות על הזמנה, מידות ומבצעים.",
-    blocks: [
-      { h: "איך עובד מבצע כמות?", p: "המחיר מתעדכן לבד בסל לפי הכמות. אפשר לשלב צבעים ומידות באותו מבצע, למשל 6 חולצות דרייפיט ב-100 ₪." },
-      { h: "איך בוחרים מידה?", p: "בחרו מתוך המידות הזמינות בעמוד המוצר. מתלבטים? אפשר להתקשר אלינו לייעוץ בבחירת המידה." },
-      { h: "אפשר להזמין עם לוגו?", p: "כן. בדף הזמנות לעסקים בוחרים פריטים, כמויות ומידות, ומבקשים הדפסה או רקמה. ההצעה נשלחת לצוות ההזמנות." },
-      { h: "איפה החנות?", p: "הפועלים 20, באר שבע. טלפון 08-6233803." },
-    ],
-  },
   contact: {
     title: "צור קשר",
     lead: "הסניף, הטלפון והמייל של צוות ההזמנות.",
@@ -190,6 +174,10 @@ export const INFO: Record<string, { title: string; lead: string; blocks: { h: st
 export function phOf(p: Product) {
   const cat = CM[p.cat];
   return p.std ? p.std[0] : p.sku || (cat ? cat.name.split(" ")[0] : p.name.split(" ")[0]);
+}
+
+export function isProductSoldOut({ choices }: Pick<Product, "choices">) {
+  return !!choices?.length && choices.every((choice) => !choice.available);
 }
 
 export function pickVariant(product: Product, color: string, size: string) {

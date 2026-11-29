@@ -6,6 +6,7 @@ import { startLoopAutoplay } from "@/lib/brand-carousel-autoplay";
 import type { Product } from "@/lib/catalog";
 import { fmt } from "@/lib/pricing";
 import { ProductImage } from "./ProductImage";
+import { PromotionBadge } from "./PromotionBadge";
 
 const ARRIVAL_LIMIT = 10;
 
@@ -66,7 +67,9 @@ export function NewArrivalsStrip({ products }: { products: Product[] }) {
                     <ProductImage src={image} alt="" sizes="48px" maxWidth={160} width={48} height={48} />
                     <span className="new-arrivals-product">
                       <span className="new-arrivals-name" dir="auto">{product.name}</span>
-                      <bdi className="new-arrivals-price">{fmt(product.price)}</bdi>
+                      <span className="new-arrivals-price-row"><bdi className="new-arrivals-price">{fmt(product.price)}</bdi>
+                        {product.promotion && <PromotionBadge kind={product.promotion} />}
+                      </span>
                     </span>
                   </Link>
                 </li>

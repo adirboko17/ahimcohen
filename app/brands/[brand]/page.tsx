@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { BrandView } from "@/components/BrandView";
 import { brandById, catalogBrands } from "@/lib/brands";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
+import { storefrontCanonical } from "@/lib/storefront-seo";
 import { cache } from "react";
 
 const resolveBrand = cache(async (id: string) => {
@@ -15,7 +16,12 @@ type Props = { params: Promise<{ brand: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const brand = await resolveBrand((await params).brand);
-  return { title: brand?.name ?? "מותג", description: brand ? `מוצרי ${brand.name} באחים כהן. ביגוד, הנעלה וציוד לעבודה.` : undefined };
+  if (!brand) return { title: "מותג" };
+  return {
+    title: brand.name,
+    description: `מוצרי ${brand.name} באחים כהן. ביגוד, הנעלה וציוד לעבודה.`,
+    alternates: storefrontCanonical(`/brands/${encodeURIComponent(brand.id)}`),
+  };
 }
 
 export default async function Page({ params }: Props) {

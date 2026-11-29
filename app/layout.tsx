@@ -6,6 +6,7 @@ import { Shell } from "@/components/Shell";
 import { StorefrontScripts, StorefrontViews } from "@/components/StorefrontAnalytics";
 import { shopDomain } from "@/lib/shopify/config";
 import { PageLoading } from "@/components/PageLoading";
+import { StructuredData } from "@/components/StructuredData";
 import { CatalogProvider } from "@/lib/catalog-context";
 import { packCatalog } from "@/lib/catalog-wire";
 import { loadStorefrontCatalog } from "@/lib/shopify/storefront-catalog";
@@ -15,7 +16,9 @@ import { managedBundleProducts } from "@/lib/admin/bundle-catalog";
 import { setCartProducts } from "@/lib/product-sets";
 import { readAdminStore } from "@/lib/admin/storage";
 import { visibleQuantityOffers } from "@/lib/admin/models";
+import { markStorefrontPromotions, storefrontOfferSettings } from "@/lib/storefront-offers";
 import { customerAuthConfig } from "@/lib/customer-auth-config";
+import { storefrontIdentity, storefrontOrigin } from "@/lib/storefront-seo";
 import "./globals.css";
 
 const assistant = Assistant({
@@ -35,6 +38,7 @@ const karantina = Karantina({
 export const maxDuration = 60;
 
 export const metadata: Metadata = {
+  metadataBase: new URL(storefrontOrigin),
   title: {
     default: "האחים כהן | בגדי עבודה ונעלי בטיחות",
     template: "%s | האחים כהן",
@@ -48,6 +52,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="he" dir="rtl" className={`${assistant.variable} ${karantina.variable}`}>
       <head>
+        <StructuredData data={storefrontIdentity} />
         <StorefrontScripts domain={shopDomain()} shopId={process.env.SHOPIFY_ANALYTICS_SHOP_ID || "86340174130"} />
       </head>
       <body>
@@ -62,9 +67,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 async function ShopLayout({ children }: { children: React.ReactNode }) {
   const [catalog, admin] = await Promise.all([loadStorefrontCatalog(), readAdminStore()]);
   const bundleProducts = await managedBundleProducts(catalog.products, admin.bundles, visibleQuantityOffers(admin));
+  const products = [...applyAdminProducts(catalog.products, admin), ...bundleProducts, ...setCartProducts(catalog.products, admin.sets)];
   return (
     <CatalogProvider colorMappings={admin.colorMappings}
-      catalog={packCatalog({ categories: catalog.categories, products: [...applyAdminProducts(catalog.products, admin), ...bundleProducts, ...setCartProducts(catalog.products, admin.sets)] })}>
+      catalog={packCatalog({ categories: catalog.categories, products: markStorefrontPromotions(products, storefrontOfferSettings(admin)) })}>
       <StoreProvider customerAuth={customerAuthConfig()}>
         <StorefrontViews />
         <Shell>{children}</Shell>

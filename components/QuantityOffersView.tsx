@@ -1,104 +1,131 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
-import { bundleCartProductId, type FeaturedQuantityBundle, type PublishedQuantityOffer } from "@/lib/admin/models";
+import { useMemo, useState } from "react";
+import { canonicalBrandName } from "@/lib/brands";
 import { useCatalog } from "@/lib/catalog-context";
-import { fmt } from "@/lib/pricing";
-import { managedQuantityOffer, quantityOffer } from "@/lib/quantity-offers";
+import { storefrontOffers, type OfferSettings, type StorefrontOffer, type ProductPromotion } from "@/lib/storefront-offers";
+import { MobileFilterSheet } from "./MobileFilterSheet";
+import { OfferOptions } from "./OfferOptions";
 import { ProductImage } from "./ProductImage";
 import { ProductBrand } from "./ProductBrand";
-import { IconBag } from "./icons";
+import { PromotionBadge } from "./PromotionBadge";
+import { IconBag, IconFilter, IconTag } from "./icons";
 import { ProductTile } from "./ProductTile";
 
-const noManagedOffers: PublishedQuantityOffer[] = [];
-const noFeaturedBundles: FeaturedQuantityBundle[] = [];
+function BundleTile({ options, priority }: { options: StorefrontOffer[]; priority: boolean }) {
+  const { product, title, href, saleVariant } = options[0];
+  const image = saleVariant?.image ?? product.imgs?.[0];
+  return <article className="quantity-card">
+    <Link href={href} className="quantity-image" aria-label={title} tabIndex={-1}>
+      {image ? <ProductImage src={image} alt="" loading={priority ? "eager" : "lazy"} /> : <IconBag size={64} />}
+      <ProductBrand name={product.brand} />
+      <span className="pt-badges"><PromotionBadge kind={product.promotion ?? "quantity"} /></span>
+    </Link>
+    <div className="quantity-body">
+      <h2><Link href={href}>{title}</Link></h2>
+      <OfferOptions options={options} />
+    </div>
+  </article>;
+}
 
-export function QuantityOffersView({ discountedOnly = false, managedOffers = noManagedOffers, featuredBundles = noFeaturedBundles }: {
-  discountedOnly?: boolean; managedOffers?: PublishedQuantityOffer[]; featuredBundles?: FeaturedQuantityBundle[];
-}) {
+function purchaseLabel({ bundle }: StorefrontOffer) {
+  return bundle ? `${bundle.quantity} ${bundle.quantityLabel}` : "יחידה אחת";
+}
+
+function OffersCatalog({ offers }: { offers: ProductPromotion[] }) {
+  const [quantity, setQuantity] = useState("");
+  const [brand, setBrand] = useState("");
+  const [sort, setSort] = useState("featured");
+  const [sheet, setSheet] = useState(false);
+  const brands = new Set<string>();
+  const quantities = new Map<string, number>();
+  const visible = [];
+  for (const deal of offers) {
+    const name = canonicalBrandName(deal.product.brand);
+    if (name) brands.add(name);
+    const tiers = deal.options ?? [deal];
+    for (const tier of tiers) quantities.set(purchaseLabel(tier), tier.bundle?.quantity ?? 1);
+    const options = quantity ? tiers.filter(tier => purchaseLabel(tier) === quantity) : tiers;
+    if (!options.length || (brand && name !== brand)) continue;
+    visible.push({ deal, options, price: Math.min(...options.map(o => o.price)), saving: Math.max(...options.map(o => o.regular - o.price)) });
+  }
+  if (sort === "saving") visible.sort((a, b) => b.saving - a.saving);
+  if (sort === "asc") visible.sort((a, b) => a.price - b.price);
+  if (sort === "desc") visible.sort((a, b) => b.price - a.price);
+  const filtered = Boolean(quantity || brand);
+  const clear = () => { setQuantity(""); setBrand(""); };
+  const count = visible.length === 1 ? "מוצר אחד" : `${visible.length} מוצרים`;
+  const filters = <>
+    <div className="filter-block"><strong>כמות במבצע</strong><div className="filter-options">
+      {Array.from(quantities).sort((a, b) => a[1] - b[1]).map(([label]) =>
+        <button type="button" key={label} className={`mini${quantity === label ? " on" : ""}`} aria-pressed={quantity === label}
+          onClick={() => setQuantity(quantity === label ? "" : label)}>{label}</button>)}
+    </div></div>
+    {brands.size > 1 && <div className="filter-block"><strong>מותג</strong><div className="filter-options filter-options-list">
+      {Array.from(brands).sort((a, b) => a.localeCompare(b, "he")).map(name =>
+        <button type="button" key={name} className="checkline" aria-pressed={brand === name} onClick={() => setBrand(brand === name ? "" : name)}>
+          <span className={`box${brand === name ? " on" : ""}`} aria-hidden="true" />{name}
+        </button>)}
+    </div></div>}
+  </>;
+  const sorting = <select className="plain" aria-label="מיון מבצעים" value={sort} onChange={e => setSort(e.target.value)}>
+    <option value="featured">מומלצים</option><option value="saving">החיסכון הגבוה ביותר</option>
+    <option value="asc">מחיר מהנמוך לגבוה</option><option value="desc">מחיר מהגבוה לנמוך</option>
+  </select>;
+  return <>
+    <header className="offers-catalog-heading"><h1 className="k page-title">המבצעים שלנו</h1>
+      {!!offers.length && <span className="muted" role="status">{count}</span>}
+    </header>
+    {!offers.length ? <div className="offers-empty"><span className="offers-empty-icon"><IconTag size={28} /></span><p>כרגע אין מוצרים במבצע.</p></div> : <>
+      <div className="filter-bar mob-grid offer-mobile-tools">
+        <button className="btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}><IconFilter />סינון{filtered ? ` (${Number(!!brand) + Number(!!quantity)})` : ""}</button>
+        {sorting}
+      </div>
+      <div className="cat-layout">
+        <aside className="filters desk" aria-label="סינון מבצעים">
+          <div className="offer-filter-heading"><strong>סינון</strong>{filtered && <button type="button" onClick={clear}>ניקוי</button>}</div>
+          {filters}
+        </aside>
+        <div className="offers-results">
+          <div className="sort-row desk"><label>מיון {sorting}</label></div>
+          {visible.length ? <div className="product-grid">
+            {visible.map(({ deal, options }, index) => deal.options
+              ? <BundleTile key={deal.product.id} options={options} priority={index < 2} />
+              : <ProductTile key={deal.product.id} p={{ ...deal.product, price: deal.price, was: deal.regular, deal: undefined }}
+                  imageSrc={deal.saleVariant?.image} selectedColor={deal.saleVariant?.color} selectedSize={deal.saleVariant?.size} priority={index < 2} />)}
+          </div> : <div className="empty"><p>אין מבצעים שמתאימים לסינון שבחרת.</p><button type="button" className="btn" onClick={clear}>ניקוי המסננים</button></div>}
+        </div>
+      </div>
+      {sheet && <MobileFilterSheet onClose={() => setSheet(false)} footer={close => <>
+        <button type="button" className="btn btn-line" onClick={clear}>ניקוי</button>
+        <button type="button" className="btn" onClick={close}>הצגת תוצאות ({visible.length})</button>
+      </>}>{filters}</MobileFilterSheet>}
+    </>}
+  </>;
+}
+
+export function QuantityOffersView({ showProductDiscounts = false, managedOffers, featuredBundles }: OfferSettings & { showProductDiscounts?: boolean }) {
   const { products, product: findProduct } = useCatalog();
-  const offers = useMemo(() => {
-    if (discountedOnly) return [];
-    const managed = managedOffers.flatMap(({ id, productId, quantity, total }) => {
-      const product = findProduct(productId);
-      const pack = findProduct(bundleCartProductId(id));
-      const offer = product && pack?.bundleSourceId === product.id && managedQuantityOffer(product, quantity, total);
-      return product && offer ? [{ product, offer, href: `/p/${encodeURIComponent(productId)}?bundle=${encodeURIComponent(id)}` }] : [];
-    });
-    const featuredIds = new Set(managed.map(({ product }) => product.id));
-    const featured = featuredBundles.flatMap(({ id, productId, quantity, total, linkedProductId, managed }) => {
-      const product = findProduct(productId);
-      if (!product) return [];
-      const pack = linkedProductId && linkedProductId !== productId ? findProduct(linkedProductId) : undefined;
-      if ((linkedProductId && !pack) || (managed && findProduct(bundleCartProductId(id))?.bundleSourceId !== productId)) return [];
-      const price = pack?.price ?? total;
-      const offer = price === undefined ? null : managedQuantityOffer(product, quantity, price);
-      return offer ? [{ product, offer, href: `/p/${encodeURIComponent(productId)}?bundle=${encodeURIComponent(id)}` }] : [];
-    });
-    return [...managed, ...featured, ...products.flatMap((product) => {
-      if (featuredIds.has(product.id)) return [];
-      const offer = quantityOffer(product);
-      return offer ? [{ product, offer, href: `/p/${encodeURIComponent(product.id)}?quantity-offer=1` }] : [];
-    })];
-  }, [discountedOnly, findProduct, featuredBundles, managedOffers, products]);
-  const discounted = discountedOnly ? products.filter((product) => !product.quantityOfferHidden && product.was && product.was > product.price) : [];
-  const title = discountedOnly ? "המבצעים שלנו" : "מבצעי כמות";
-  const count = offers.length + discounted.length;
-
-  return (
-    <main className="quantity-page wrap">
-      <div className="crumbs"><Link href="/">בית</Link><span>/</span><span className="now">{title}</span></div>
+  const { discounted, bundles } = useMemo(() => storefrontOffers(products, findProduct, { managedOffers, featuredBundles }),
+    [products, findProduct, managedOffers, featuredBundles]);
+  const title = showProductDiscounts ? "המבצעים שלנו" : "מבצעי כמות";
+  return <main className="quantity-page wrap">
+    <div className="crumbs"><Link href="/">בית</Link><span>/</span><span className="now">{title}</span></div>
+    {showProductDiscounts ? <OffersCatalog offers={[...discounted, ...bundles]} /> : <>
       <header className="quantity-hero">
         <div className="quantity-hero-copy">
-          <span className="quantity-eyebrow">{discountedOnly ? "לעבודה. לצוות. במחיר מיוחד." : "לעבודה. לצוות. לכמות."}</span>
-          <h1 className="k">{title}</h1>
-          <p>{discountedOnly ? "ביגוד עבודה, נעלי בטיחות וציוד במחיר מיוחד." : "יותר יחידות. יותר משתלם."}</p>
-          {!discountedOnly && <span>הכמות, המחיר הכולל והמחיר ליחידה - הכל לפניכם.</span>}
+          <span className="quantity-eyebrow">לעבודה. לצוות. לכמות.</span>
+          <h1 className="k">{title}</h1><p>יותר יחידות. יותר משתלם.</p>
+          <span>הכמות, המחיר הכולל והמחיר ליחידה - הכל לפניכם.</span>
         </div>
-        <div className="quantity-hero-count"><span className="k">{count.toLocaleString("he-IL")}</span><span>{discountedOnly ? "מוצרים במבצע" : "הצעות כמות במקום אחד"}</span></div>
+        <div className="quantity-hero-count"><span className="k">{bundles.length.toLocaleString("he-IL")}</span><span>הצעות כמות במקום אחד</span></div>
       </header>
-      {discounted.length > 0 && (
-        <section aria-labelledby="discounted-title" style={{ marginBottom: 40 }}>
-          <h2 id="discounted-title" className="k" style={{ fontSize: 40, margin: "0 0 20px" }}>מוצרים במחיר מבצע</h2>
-          <div className="product-grid">{discounted.map((product) => <ProductTile key={product.id} p={product} />)}</div>
-        </section>
-      )}
-      {offers.length > 0 ? (
-        <section className="quantity-grid" aria-label="כל מבצעי הכמות">
-          {offers.map(({ product, offer, href }, index) => {
-            const approximate = Math.abs(offer.unitPrice * 100 - Math.round(offer.unitPrice * 100)) > .00001;
-            return (
-              <article className="quantity-card" key={href}>
-                <Link href={href} className="quantity-image" aria-label={offer.title} tabIndex={-1}>
-                  {product.imgs?.[0] ? <ProductImage src={product.imgs[0]} alt={offer.title} loading={index < 2 ? "eager" : "lazy"} sizes="(max-width: 1100px) 45vw, 30vw" /> : <IconBag size={64} />}
-                  <span className="quantity-badge"><b>{offer.quantity}</b><span>{offer.quantityLabel}{offer.kind === "pack" ? " במארז" : " במבצע"}</span></span>
-                  <ProductBrand name={product.brand} />
-                </Link>
-                <div className="quantity-body">
-                  <span className="quantity-kind">{offer.kind === "pack" ? "מארז במחיר מיוחד" : "קונים כמות, חוסכים יותר"}</span>
-                  <h2><Link href={href}>{offer.title}</Link></h2>
-                  <div className="quantity-price-box">
-                    <span className="quantity-total-label">{offer.kind === "pack" ? "מחיר המארז כולו" : `מחיר כולל ל־${offer.quantity} ${offer.quantityLabel}`}</span>
-                    <div className="quantity-prices"><strong><bdi>{fmt(offer.total)}</bdi></strong>{offer.regularTotal && <span>במקום <s><bdi>{fmt(offer.regularTotal)}</bdi></s></span>}</div>
-                    <div className="quantity-unit"><b>{approximate ? "כ־" : ""}<bdi>{fmt(offer.unitPrice)}</bdi></b><span>{offer.unitLabel}</span></div>
-                  </div>
-                  <div className="quantity-terms">
-                    <span>{offer.kind === "pack" ? `מארז אחד מכיל ${offer.quantity} ${offer.quantityLabel}` : `המחיר בקניית ${offer.quantity} ${offer.quantityLabel}`}</span>
-                    {offer.saving > 0 && <b>חיסכון של <bdi>{fmt(offer.saving)}</bdi></b>}
-                  </div>
-                  <Link href={href} className="quantity-cta">{offer.kind === "pack" ? "לפרטי המארז" : "לבחירת צבע ומידה"}<span aria-hidden="true">←</span></Link>
-                </div>
-              </article>
-            );
-          })}
-        </section>
-      ) : count === 0 ? (
-        <div className="empty">
-          <p style={{ fontSize: 18 }}>{discountedOnly ? "אין כרגע מבצעים להצגה." : "אין כרגע מבצעי כמות להצגה."}</p>
-          <Link href="/" className="btn btn-line" style={{ minHeight: 48, padding: "12px 24px" }}>חזרה לדף הבית</Link>
-        </div>
-      ) : null}
-    </main>
-  );
+      {bundles.length ? <section className="quantity-grid" aria-label="מבצעי כמות">
+        {bundles.map(({ product, options }, i) => <BundleTile key={product.id} options={options.filter(o => o.bundle)} priority={i < 2} />)}
+      </section> : <div className="empty"><p style={{ fontSize: 18 }}>אין כרגע מבצעי כמות להצגה.</p>
+        <Link href="/" className="btn btn-line" style={{ minHeight: 48, padding: "12px 24px" }}>חזרה לדף הבית</Link>
+      </div>}
+    </>}
+  </main>;
 }

@@ -111,7 +111,7 @@ test("a mixed bundle keeps its fixed price and sends the validated unit choices 
   ];
   const bundle = { id: "pair", name: "Pair", items: [["shirt", 2]], active: true, total: 70, mixedUnits: true, sourceVariantIds: choices.map(({ id }) => id) };
   const store = { bundles: [bundle, { ...bundle, id: "triple", items: [["shirt", 3]], mixedUnits: false }], hiddenQuantityOffers: [], offers: [] };
-  const { bundleRevision } = load("admin/bundle-mapping", { "server-only": {}, "@/lib/shopify/config": {} });
+  const { bundleRevision } = load("admin/bundle-mapping", { "server-only": {}, "@/lib/shopify/config": {}, "./database": {} });
   const variantId = "gid://shopify/ProductVariant/123";
   const mapping = { source_product_id: "shirt", revision: bundleRevision(store.bundles), variants: [
     { tierId: "pair", sourceVariantId: "gray-s", variantId: "gid://shopify/ProductVariant/124", price: 70 },

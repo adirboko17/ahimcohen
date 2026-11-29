@@ -2,9 +2,10 @@
 
 import { ProductImage } from "./ProductImage";
 import { ProductBrand } from "./ProductBrand";
+import { PromotionBadge } from "./PromotionBadge";
 
 import Form from "next/form";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { FREE_SHIPPING, phOf, swatchColor, colorLabel } from "@/lib/catalog";
@@ -18,11 +19,23 @@ import { IconBack, IconBag, IconCase, IconCheck, IconFwd, IconGrid, IconLock, Ic
 import { CartContents } from "./CartContents";
 import { CheckoutButton } from "./CheckoutButton";
 import { useStoreDialog } from "@/lib/use-store-dialog";
+import { AccountLink } from "./AccountLink";
+
+function OffersMenuLabel() {
+  const { pending } = useLinkStatus();
+  return <span aria-live="polite">{pending ? "פותח את המבצעים…" : "מבצעים"}</span>;
+}
 
 export function Overlays() {
   const [paying, setPaying] = useState(false);
   const path = usePathname();
   const s = useStore();
+  const previousPath = useRef(path);
+  const { menuOpen, closeAll } = s;
+  useEffect(() => {
+    if (previousPath.current !== path && menuOpen) closeAll();
+    previousPath.current = path;
+  }, [path, menuOpen, closeAll]);
   const [searchPresent, setSearchPresent] = useState(false);
   const [drawerPresent, setDrawerPresent] = useState(false);
   const drawerOpen = s.cartOpen || s.menuOpen;
@@ -70,7 +83,6 @@ export function Overlays() {
       <aside className={`drawer cart ${s.cartOpen ? "on" : ""}`} role="dialog" aria-modal={s.cartOpen || undefined} tabIndex={-1} aria-label="סל הקניות" aria-hidden={!s.cartOpen} inert={!s.cartOpen}>
         <div className="drawer-h cart-header">
           <div className="cart-title">
-            <span className="cart-eyebrow">COHEN BROTHERS / בדרך אליכם</span>
             <h2>הסל שלך <span className="cart-item-count" aria-label={`${count} פריטים בסל`}>{count}</span></h2>
           </div>
           <button className="x" onClick={s.closeAll} aria-label="סגירה">
@@ -140,6 +152,10 @@ export function Overlays() {
                 <span className="menu-intro-mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M18 6 6 18M6 7v11h11" /></svg></span>
               </div>
               <nav className="menu-categories" aria-label="קטגוריות מוצרים">
+                <Link href="/offers" className="menu-link offers-nav-link" aria-current={path === "/offers" ? "page" : undefined}
+                  onNavigate={path === "/offers" ? closeAll : undefined}>
+                  <OffersMenuLabel /><IconFwd />
+                </Link>
                 {categories.filter((c) => c.id !== "redback").map((c) => (
                   <button key={c.id} className="menu-link menu-category" onClick={() => s.setMenuCat(c.id)}>
                     <span>{c.name}</span>
@@ -156,9 +172,9 @@ export function Overlays() {
                 <Link href="/business" className="menu-shortcut" onClick={s.closeAll}>
                   <IconCase /><span>הזמנות לעסקים</span><IconFwd />
                 </Link>
-                <Link href="/account" className="menu-shortcut" onClick={s.closeAll}>
+                <AccountLink className="menu-shortcut" onCurrentPage={s.closeAll}>
                   <IconUser /><span>אזור אישי</span><IconFwd />
-                </Link>
+                </AccountLink>
               </nav>
               <div className="menu-contact">
                 <span><IconPin /><span>כאן בשבילכם<span>הפועלים 20, באר שבע</span></span></span>
@@ -224,7 +240,7 @@ function QuickSheet() {
             <ProductBrand name={p.brand} inline />
             <span style={{ fontSize: 16, fontWeight: 700 }}>{p.name}</span>
             <span style={{ fontSize: 17, fontWeight: 800 }}>{fmt(p.price)}</span>
-            {p.deal && <span className="badge y">{p.deal[0]} ב-{p.deal[1]} ₪</span>}
+            {p.promotion && <PromotionBadge kind={p.promotion} detail={p.deal ? `${p.deal[0]} ב־${fmt(p.deal[1])}` : undefined} />}
           </div>
         </div>
         {p.colors.length > 0 && (
@@ -345,17 +361,19 @@ function SearchModal({ closing, onExited }: { closing: boolean; onExited: () => 
               ) : <strong>{results.length === 1 ? "תוצאה אחת" : `${results.length} תוצאות`}</strong>}
             </div>
             <div className="search-results">
-              {results.slice(0, searchPreviewLimit).map((x) => (
-                <Link key={x.id} href={`/p/${x.id}`} className="search-hit" onClick={s.closeAll}>
+              {results.slice(0, searchPreviewLimit).map(({ product: x, color, size, image, sku }) => (
+                <Link key={x.id} href={{ pathname: `/p/${x.id}`, query: { ...(color && {color}), ...(size && {size}) } }} className="search-hit" onClick={s.closeAll}>
                   <div className="line-ph search-hit-image">
-                    {x.imgs?.[0] && <ProductImage sizes="160px" maxWidth={480} src={x.imgs[0]} alt="" />}
+                    {(image || x.imgs?.[0]) && <ProductImage sizes="160px" maxWidth={480} src={image || x.imgs?.[0]} alt="" />}
                   </div>
                   <div className="search-hit-copy">
                     <ProductBrand name={x.brand} inline />
                     <span className="search-hit-name">{x.name}</span>
+                    {x.promotion && <PromotionBadge kind={x.promotion} />}
                     <span className="search-hit-meta">
                       {category(x.cat)?.name}
-                      {x.sku ? " · " + x.sku : ""}
+                      {color && " · " + color}
+                      {(sku || x.sku) && " · " + (sku || x.sku)}
                     </span>
                   </div>
                   <span className="search-hit-price">{fmt(x.price)}</span>

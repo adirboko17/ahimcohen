@@ -11,6 +11,11 @@ function harness(animated = true) {
   let cursor = 0, id = 0, time = 0, locked = false;
   const state = { cartOpen: true, menuOpen: false, searchOpen: false, sheet: null, cart: [], pricing: {}, cartQuote: {}, closeAll() {} };
   const hooks = {
+    useRef(initial) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = { current: initial };
+      return slots[index];
+    },
     useState(initial) {
       const index = cursor++;
       if (!(index in slots)) slots[index] = initial;

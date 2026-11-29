@@ -87,6 +87,42 @@ test("cart renders a single offer total and every unit's Hebrew color and normal
   assert.equal((html.match(/229 ₪/g) || []).length, 1);
 });
 
+test("the cart only offers changes to colors and sizes with an available alternative", () => {
+  const { CartItem } = component("CartItem", dependencies({}));
+  const current = { ...line("shirt", "blue"), size: "XXL" };
+  const choice = (color, size, available = true) => ({ id: color + size, color, size, available });
+  const renderedLabel = choices => {
+    const html = renderToStaticMarkup(React.createElement(CartItem, {
+      product: { ...product, choices }, line: current,
+    }));
+    return html.match(/>(שינוי [^<]+)<\/button>/)?.[1];
+  };
+  const same = choice("blue", "2XL");
+  assert.equal(renderedLabel([same]), undefined);
+  assert.equal(renderedLabel([same, choice("white", "M", false)]), undefined);
+  assert.equal(renderedLabel([same, choice("white", "XXL")]), "שינוי צבע");
+  assert.equal(renderedLabel([same, choice("blue", "M")]), "שינוי מידה");
+  assert.equal(renderedLabel([same, choice("white", "M")]), "שינוי צבע ומידה");
+  assert.equal(renderedLabel([choice("blue", "XXL", false), choice("blue", "M")]), "שינוי מידה");
+});
+
+test("a mixed pack lists the contents of one pack and charges for the selected number of packs", () => {
+  const pack = { ...product, bundleSourceId: product.id, name: "מארז חולצות" };
+  const units = [{ variantId: "blue-m", quantity: 2 }, { variantId: "white-l", quantity: 1 }];
+  const source = { ...product, choices: [
+    { id: "blue-m", color: "blue", size: "M" },
+    { id: "white-l", color: "white", size: "L", optionsLabel: "לבן · L · כותנה" },
+  ] };
+  const deps = dependencies({ cartQuote: { quote: { lines: { pack: { total: 580, regular: 600, quantity: 2 } } } } });
+  deps["@/lib/catalog-context"] = { useCatalog: () => ({ product: () => source }) };
+  const { CartItem } = component("CartItem", deps);
+  const html = renderToStaticMarkup(React.createElement(CartItem, { product: pack, line: { ...line("bundle", "pack", 2), packUnits: units } }));
+  for (const label of ["3 יחידות בכל מארז", "כחול", "2 יחידות", "לבן · L · כותנה", "יחידה אחת", "כמות מארזים", "הסרת המארז", "580 ₪"]) {
+    assert.ok(html.includes(label), label);
+  }
+  assert.equal((html.match(/<li>/g) || []).length, 2);
+});
+
 function find(node, predicate) {
   if (!node || typeof node !== "object") return undefined;
   if (predicate(node)) return node;

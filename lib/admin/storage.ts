@@ -2,18 +2,38 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
 import { shopDomain } from "@/lib/shopify/config";
-import { adminDatabase, adminRequest } from "./database";
+import { adminDatabase, adminRequest, previewAdminDatabase } from "./database";
 import { DEFAULT_HERO, type AdminStore } from "./models";
 
 const settingsPath = "/rest/v1/ahim_admin_settings";
+const previewFields = ["categoryPlacements", "categoryAdjustments", "bundles", "offers", "hiddenQuantityOffers"] as const;
+type PreviewSettings = Pick<AdminStore, typeof previewFields[number]>;
 const initial = (): AdminStore => ({
   sets: [],
   bundles: [], offers: [], hiddenQuantityOffers: [], labels: [], reviews: [], links: [], sales: [], heroes: [DEFAULT_HERO], activeHero: DEFAULT_HERO.id,
 });
 
 export const readAdminStore = cache(async (): Promise<AdminStore> => {
-  if (!adminDatabase()) return initial();
-  const response = await adminRequest(settingsPath, {}, { shop_domain: "eq." + shopDomain(), select: "settings" });
+  const db = adminDatabase();
+  if (!db) {
+    const preview = await previewAdminDatabase();
+    if (!preview) return initial();
+    // Only read settings consumed by the storefront in an isolated preview.
+    const response = await adminRequest(settingsPath, {}, {
+      shop_domain: "eq." + shopDomain(),
+      select: previewFields.map(field => `${field}:settings->${field}`).join(","),
+    }, preview);
+    const [settings] = await response.json() as Partial<PreviewSettings>[];
+    return {
+      ...initial(),
+      categoryPlacements: settings?.categoryPlacements ?? [],
+      categoryAdjustments: settings?.categoryAdjustments ?? {},
+      bundles: settings?.bundles ?? [],
+      offers: settings?.offers ?? [],
+      hiddenQuantityOffers: settings?.hiddenQuantityOffers ?? [],
+    };
+  }
+  const response = await adminRequest(settingsPath, {}, { shop_domain: "eq." + shopDomain(), select: "settings" }, db);
   const [row] = await response.json() as { settings: Partial<AdminStore> }[];
   return { ...initial(), ...row?.settings };
 });

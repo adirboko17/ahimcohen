@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import { QuantityOffersView } from "@/components/QuantityOffersView";
+import { readAdminStore } from "@/lib/admin/storage";
+import { storefrontOfferSettings } from "@/lib/storefront-offers";
+import { storefrontCanonical } from "@/lib/storefront-seo";
 
 export const metadata: Metadata = {
   title: "המבצעים שלנו",
-  description: "ביגוד עבודה, נעלי בטיחות וציוד במחיר מיוחד באחים כהן.",
+  description: "מוצרים במחירי מבצע, באנדלים והנחות כמות באחים כהן.",
+  alternates: storefrontCanonical("/offers"),
 };
 
-export default function Page() {
-  return <QuantityOffersView discountedOnly />;
+export default async function Page() {
+  return <QuantityOffersView showProductDiscounts {...storefrontOfferSettings(await readAdminStore())} />;
 }

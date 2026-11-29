@@ -57,7 +57,11 @@ export type PublishedQuantityOffer = Pick<AdminOffer, "id" | "productId" | "quan
 export type FeaturedQuantityBundle = Omit<PublishedQuantityOffer, "total"> & { total?: number; linkedProductId?: string; managed?: boolean };
 
 export function featuredQuantityBundles(bundles: AdminBundle[]): FeaturedQuantityBundle[] {
-  return bundles.flatMap((bundle) => bundle.active && bundle.showInQuantityOffers && bundle.items.length === 1 ? [{
+  return publishedQuantityBundles(bundles.filter((bundle) => bundle.showInQuantityOffers));
+}
+
+export function publishedQuantityBundles(bundles: AdminBundle[]): FeaturedQuantityBundle[] {
+  return bundles.flatMap((bundle) => bundle.active && bundle.items.length === 1 ? [{
     id: bundle.id, productId: bundle.items[0][0], quantity: bundle.items[0][1], total: bundle.total,
     linkedProductId: bundle.bundleProductId, managed: !!bundle.sourceVariantIds?.length,
   }] : []);

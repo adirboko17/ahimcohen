@@ -31,7 +31,9 @@ export function SearchResults({ query }: { query: string }) {
         <section className="search-page-results" aria-labelledby="search-page-count">
           <h2 id="search-page-count">{resultCount} עבור <bdi>״{query}״</bdi></h2>
           <div className="product-grid search-page-grid">
-            {results.slice(0, shown).map((product) => <ProductTile key={product.id} p={product} />)}
+            {results.slice(0, shown).map(({ product, color, size, image }) => (
+              <ProductTile key={product.id} p={product} selectedColor={color} selectedSize={size} imageSrc={image} />
+            ))}
           </div>
           {results.length > pageSize && (
             <ProductListProgress shown={shown} total={results.length} paused={false} setShown={setShown} pageSize={pageSize} />

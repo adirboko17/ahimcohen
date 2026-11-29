@@ -245,9 +245,12 @@ function toProduct(product: ShopifyProduct, collectionHandle: string): Product {
     const priced = available.length ? available : positive;
     if (priced.length) price = Math.min(...priced.map(choice => choice.price));
   }
-  const compare = product.variants
-    .map((variant) => (variant.compareAtPrice ? Number(variant.compareAtPrice.amount) : 0))
-    .filter((amount) => amount > price);
+  const saleVariants = choices.flatMap(({ price: current, color, size, image, available }, index) => {
+    const regular = Number(product.variants[index].compareAtPrice?.amount);
+    return available && current > 0 && Number.isFinite(regular) && regular > current
+      ? [{ price: current, regular, color, size, image }] : [];
+  }).sort((a, b) => a.price - b.price || b.regular - a.regular);
+  const saleVariant = saleVariants[0];
   const images = product.images.map((image) => image.url);
   if (!images.length && product.featuredImage) images.push(product.featuredImage.url);
   const grouped = product.workerModel;
@@ -267,7 +270,8 @@ function toProduct(product: ShopifyProduct, collectionHandle: string): Product {
     cats: collectionHandle === "shop" ? [] : [collectionHandle],
     sub: "",
     price,
-    was: compare.length ? Math.max(...compare) : undefined,
+    was: saleVariant?.price === price ? saleVariant.regular : undefined,
+    ...(saleVariant && { saleVariant }),
     colors,
     sizes: sizes.length ? sizes : ["מידה אחת"],
     sku: grouped ? undefined : choices.find((choice) => choice.sku)?.sku,

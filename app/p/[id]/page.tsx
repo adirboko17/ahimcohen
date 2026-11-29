@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ProductView } from "@/components/ProductView";
+import { StructuredData } from "@/components/StructuredData";
 import { bundleCartProductId, visibleQuantityOffers, type PublishedBundle } from "@/lib/admin/models";
 import { managedBundleProducts } from "@/lib/admin/bundle-catalog";
 import { readAdminStore } from "@/lib/admin/storage";
 import { publishedReviews } from "@/lib/admin/reviews";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
 import { quantityOffer } from "@/lib/quantity-offers";
+import { productStructuredData, storefrontCanonical, storefrontProductPath } from "@/lib/storefront-seo";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ color?: string | string[]; size?: string | string[]; "quantity-offer"?: string | string[]; bundle?: string | string[] }> };
 
@@ -15,7 +17,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const handle = decodeURIComponent(id);
   const catalog = await loadShopCatalog();
   const product = catalog.products.find((item) => item.id === handle);
-  return { title: product ? product.name : "מוצר", description: product?.desc?.[0] };
+  if (!product) return { title: "מוצר" };
+  return {
+    title: product.name,
+    description: product.desc?.[0] || `${product.name} באחים כהן. פרטי המוצר, מידות וזמינות להזמנה באתר.`,
+    alternates: storefrontCanonical(storefrontProductPath(product.id)),
+  };
 }
 
 export default async function Page({ params, searchParams }: Props) {
@@ -54,6 +61,13 @@ export default async function Page({ params, searchParams }: Props) {
     mixedUnits: quantityOffer(source)?.kind !== "pack" && new Set(source.choices?.filter(({ available }) => available)
       .map(({ color, size }) => JSON.stringify([color, size]))).size > 1,
   }];
-  return <ProductView id={handle} setSetting={admin.sets.find(setting => setting.id === handle)} reviews={reviews} bundles={offerSelection ?? bundles} initialBundle={initialBundle}
-    fromQuantityOffer={query["quantity-offer"] === "1"} initialColor={typeof query.color === "string" ? query.color : undefined} initialSize={typeof query.size === "string" ? query.size : undefined} />;
+  const fromQuantityOffer = query["quantity-offer"] === "1";
+  const initialColor = typeof query.color === "string" ? query.color : undefined;
+  const initialSize = typeof query.size === "string" ? query.size : undefined;
+  const isBaseSelection = !initialBundle && !fromQuantityOffer && !initialColor && !initialSize;
+  return <>
+    {isBaseSelection && <StructuredData data={productStructuredData(source)} />}
+    <ProductView id={handle} setSetting={admin.sets.find(setting => setting.id === handle)} reviews={reviews} bundles={offerSelection ?? bundles} initialBundle={initialBundle}
+      fromQuantityOffer={fromQuantityOffer} initialColor={initialColor} initialSize={initialSize} />
+  </>;
 }

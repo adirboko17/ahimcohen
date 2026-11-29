@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AccountLink } from "./AccountLink";
 import { FormEvent, useState } from "react";
 import { useCatalog } from "@/lib/catalog-context";
 import { newsletterConsent } from "@/lib/newsletter-consent";
@@ -90,7 +91,7 @@ export function Footer() {
             <Link href="/info/shipping">משלוחים והחזרות</Link>
             <Link href="/info/faq">שאלות נפוצות</Link>
             <Link href="/info/contact">צור קשר</Link>
-            <Link href="/account">החשבון שלי</Link>
+            <AccountLink>החשבון שלי</AccountLink>
           </div>
           <div className="col">
             <span style={{ fontWeight: 800, marginBottom: 4 }}>מידע</span>

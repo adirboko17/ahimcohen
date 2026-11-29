@@ -18,7 +18,7 @@ new Function("module", "exports", ts.transpileModule(readFileSync(resolve(__dirn
 const mapping = { exports: {} };
 new Function("require", "module", "exports", ts.transpileModule(readFileSync(resolve(__dirname, "../lib/admin/bundle-mapping.ts"), "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText)((name) => name === "@/lib/shopify/config" || name === "server-only" ? {} : require(name), mapping, mapping.exports);
+}).outputText)((name) => ["@/lib/shopify/config", "server-only", "./database"].includes(name) ? {} : require(name), mapping, mapping.exports);
 
 const sourceVariant = "gid://shopify/ProductVariant/11";
 const otherVariant = "gid://shopify/ProductVariant/12";
