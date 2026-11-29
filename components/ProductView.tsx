@@ -380,7 +380,8 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
                     setSizeErr(false);
                     if (cartProductId) {
                       const pack = product(cartProductId);
-                      if (!pack) return;
+                      // The catalog loads with the first page; a pack added later only arrives after a refresh.
+                      if (!pack) return router.refresh();
                       const current = pack.colors[color] || "";
                       const preferred = pack.choices?.find((choice) => choice.available && choice.color === current) ?? pack.choices?.find((choice) => choice.available);
                       const nextColor = Math.max(0, pack.colors.indexOf(preferred?.color ?? ""));

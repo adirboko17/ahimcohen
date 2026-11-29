@@ -40,8 +40,18 @@ export function fetchBundleMappings(sourceProductId?: string) {
   return requestBundleMappings(sourceProductId);
 }
 
-export const readBundleMappings = cache(async () =>
-  requestBundleMappings(undefined, adminDatabase() ?? await previewAdminDatabase()));
+let lastMappings: BundleMapping[] | undefined;
+
+// A slow Supabase response must not hide packs the storefront already showed.
+export const readBundleMappings = cache(async () => {
+  try {
+    lastMappings = await requestBundleMappings(undefined, adminDatabase() ?? await previewAdminDatabase());
+    return lastMappings;
+  } catch (error) {
+    if (lastMappings) return lastMappings;
+    throw error;
+  }
+});
 
 export async function saveBundleMapping(mapping: BundleMapping) {
   const { endpoint, headers } = connection();
