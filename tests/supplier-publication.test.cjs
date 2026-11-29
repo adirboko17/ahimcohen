@@ -12,7 +12,7 @@ const channel = "gid://shopify/Publication/1";
 
 test("a stock rescan copies the exact source SKU including leading zeros and empty SKUs", () => {
   const out = {};
-  new Function("require","exports",source)(()=>({}),out);
+  new Function("require","exports",source)(key=>key === "./outline-model-sku" ? moduleFor("outline-model-sku", {}) : {},out);
   const variant = {id:"local",source:{value:"external"},sku:"old",selectedOptions:[{name:"Size",value:"M"}],
     availability:{value:"in_stock"},inventoryPolicy:"CONTINUE",inventoryItem:{tracked:true},sellableOnlineQuantity:0};
   for(const sku of ["00123",""]) {
@@ -20,6 +20,29 @@ test("a stock rescan copies the exact source SKU including leading zeros and emp
     assert.equal(item.supplierSku,sku);
     assert.equal(item.changed,false);
   }
+});
+
+test("Outline stock rescans use the product model SKU or keep the existing SKU", () => {
+  const { api, product, fresh } = fixture();
+  Object.assign(fresh, { domain: "www.outline.co.il", id: "1781" });
+  for (const v of fresh.variants) v.sku = `vendor-${v.id}`;
+  for (const v of product.variants.nodes) v.sku = "imported";
+
+  for (const [title, sku] of [["102291 | Work pants", "102291"], ["Boots S3 · דגם F702919", "F702919"],
+    ["A-SB000175 | Boot wax", "A-SB000175"], ["2 ב 1 | Hiking pants", undefined]]) {
+    product.title = title;
+    assert.deepEqual(api.stockPlan(product, fresh).map(item => item.supplierSku), fresh.variants.map(() => sku));
+  }
+  product.title = "102291 | Work pants";
+  product.variants.nodes[0].sku = "manual";
+  product.variants.nodes[0].manualSku = { jsonValue: true };
+  const [manual, ...other] = api.stockPlan(product, fresh);
+  assert.equal(manual.supplierSku, undefined);
+  assert.ok(other.every(item => item.supplierSku === "102291"));
+
+  fresh.id = "33588";
+  product.title = "A5562 | Classic buckle belt";
+  assert(api.stockPlan(product, fresh).every(item => item.supplierSku === undefined));
 });
 function moduleFor(name, deps) {
   const file = path.join(__dirname, "../lib/suppliers", name + ".ts");
@@ -93,6 +116,7 @@ function fixture() {
     }},
     "./redback":{scanRedback:async()=>fresh,isPilotId:()=>true},
     "./woocommerce":{}, "./catalog-model":moduleFor("catalog-model", {}),
+    "./outline-model-sku":moduleFor("outline-model-sku", {}),
     "./import-queue":{importStatuses:async(domain,ids)=>{
       assert.equal(domain,"redback.co.il"); assert.deepEqual(ids,[row.source_id]); return tasks;
     }},

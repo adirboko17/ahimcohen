@@ -39,6 +39,7 @@ function load(file, dependencies = {}) {
       })
       : name === "@/components/StructuredData" ? load("components/StructuredData.tsx")
       : name === "@/lib/product-search" ? load("lib/product-search.ts")
+      : name === "@/lib/suppliers/outline-model-sku" ? load("lib/suppliers/outline-model-sku.ts")
       : name === "./QuantityUnitPicker" ? load("components/QuantityUnitPicker.tsx", dependencies)
       : name === "./UnitSwatchSelect" ? load("components/UnitSwatchSelect.tsx", dependencies)
       : name === "@/lib/quantity-selection" ? load("lib/quantity-selection.ts", { "./sizes": sizes })

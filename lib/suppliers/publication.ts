@@ -6,6 +6,7 @@ import { scanRedback, isPilotId, type SupplierProduct } from "./redback";
 import { rescanWooModel, scanWooProduct } from "./woocommerce";
 import { rescanShopify } from "./shopify-source";
 import { productDomain, supplierImportExcluded, supplierKey, type StockChange } from "./catalog-model";
+import { outlineDomain, outlineModelSku } from "./outline-model-sku";
 import { importStatuses } from "./import-queue";
 import { syncSupplierPrices } from "./price-sync";
 import { finishStockUpdate, pendingStockUpdate, stageStockUpdate } from "./monitor-report";
@@ -83,6 +84,8 @@ export async function unpublishLinkedProduct(row: Preview) {
 }
 
 export function stockPlan(product: SupplierShopifyProduct, fresh: SupplierProduct) {
+  const outline = fresh.domain === outlineDomain;
+  const modelSku = outline ? outlineModelSku(fresh.id, product.title) : undefined;
   const source = new Map(fresh.variants.map(v => [v.id, v]));
   const variants = product.variants.nodes;
   const linked = new Set(variants.map(variant => variant.source?.value));
@@ -106,9 +109,10 @@ export function stockPlan(product: SupplierShopifyProduct, fresh: SupplierProduc
     const policy = available ? "CONTINUE" : "DENY";
     const value = available ? "in_stock" : "out_of_stock";
     const before = variant.availability?.value === "in_stock" ? true : variant.availability?.value === "out_of_stock" ? false : null;
+    const sku = outline ? modelSku : match?.sku;
     return {
       id: variant.id, policy, value,
-      ...(match && variant.manualSku?.jsonValue !== true && typeof match.sku === "string" && match.sku !== (variant.sku ?? "") ? { supplierSku: match.sku } : {}),
+      ...(variant.manualSku?.jsonValue !== true && typeof sku === "string" && sku !== (variant.sku ?? "") ? { supplierSku: sku } : {}),
       options: match?.options ?? Object.fromEntries(variant.selectedOptions.map(option => [option.name, option.value])), before, after: available,
       changed: variant.inventoryPolicy !== policy || variant.availability?.value !== value,
       sellable: available || variant.sellableOnlineQuantity > 0,
