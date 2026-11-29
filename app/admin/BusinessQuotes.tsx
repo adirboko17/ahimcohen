@@ -51,7 +51,7 @@ export async function BusinessQuotes({ requestedPage, search, requestedQuote }: 
               <h2>פריטים וכמויות</h2>
               <ul className={styles.products}>{items.map((item, index) => <li key={index}>
                 <strong>{item.name}</strong>
-                <div className={styles.meta}><span>מק״ט <bdi>{item.sku}</bdi></span>
+                <div className={styles.meta}>{item.sku && <span>מק״ט <bdi>{item.sku}</bdi></span>}
                   {item.color && <span>צבע {item.color}</span>}
                 </div>
                 <dl className={styles.sizes} aria-label="כמות לפי מידה">{Object.entries(item.sizes).map(([size, qty]) =>

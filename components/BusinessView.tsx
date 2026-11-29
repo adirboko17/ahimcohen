@@ -22,9 +22,9 @@ function sizedOptions(product: Product, color: string) {
   return productSizeOptions(product, color).filter((option) => option.value);
 }
 
-export function BusinessView() {
+export function BusinessView({ productIds }: { productIds?: string[] }) {
   const { products: catalogProducts, product } = useCatalog();
-  const products = useMemo(() => businessProductOptions(catalogProducts), [catalogProducts]);
+  const products = useMemo(() => businessProductOptions(catalogProducts, productIds), [catalogProducts, productIds]);
   const formRef = useRef<HTMLElement>(null);
   const nextRowId = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -193,7 +193,7 @@ export function BusinessView() {
                 <div className="business-step-heading">
                   <div className="muted" style={{ fontSize: 14, fontWeight: 700 }}>שלב {step + 1} מתוך 4</div>
                   <h3 className="k" ref={heading} tabIndex={-1}>{TITLES[step][0]}</h3>
-                  <p className="muted" style={{ fontSize: 16, lineHeight: 1.55, maxWidth: "56ch" }}>{TITLES[step][1]}</p>
+                  {(step !== 0 || products.length > 0) && <p className="muted" style={{ fontSize: 16, lineHeight: 1.55, maxWidth: "56ch" }}>{TITLES[step][1]}</p>}
                 </div>
                 {step === 0 && (
                   <div className="business-items">
@@ -202,21 +202,21 @@ export function BusinessView() {
                         {products.length ? (
                           <div className="business-product-grid" role="group" aria-label="פריטים לבחירה">
                             {products.map((option) => (
-                              <button key={option.sku} type="button" className="business-product-option" onClick={() => selectProduct(option)}>
+                              <button key={`${option.product.id}:${option.sku}`} type="button" className="business-product-option" onClick={() => selectProduct(option)}>
                                 <span className="business-product-photo">
                                   {option.product.imgs?.[0]
                                     ? <ProductImage src={option.product.imgs[0]} alt="" sizes="(max-width: 767px) 42vw, 240px" maxWidth={480} />
                                     : <IconBag size={34} />}
                                 </span>
                                 <span className="business-product-info">
-                                  <span className="business-product-sku">מק״ט <bdi>{option.sku}</bdi></span>
+                                  {option.sku && <span className="business-product-sku">מק״ט <bdi>{option.sku}</bdi></span>}
                                   <span className="business-product-name" dir="auto">{option.product.name}</span>
                                   <span className="business-product-add" aria-hidden="true">+</span>
                                 </span>
                               </button>
                             ))}
                           </div>
-                        ) : <p className="muted">אין כרגע פריטים זמינים לבחירה.</p>}
+                        ) : <p className="muted">אין כרגע פריטים לבחירה בטופס. להצעת מחיר אפשר להתקשר אלינו.</p>}
                         {rows.length > 0 && <button className="business-row-link" type="button" onClick={() => {
                           pendingFocus.current = rows[rows.length - 1].id;
                           setPickerOpen(false);
@@ -236,7 +236,7 @@ export function BusinessView() {
                               {image ? <ProductImage src={image} alt="" sizes="64px" maxWidth={160} width={64} height={64} /> : <IconBag size={26} />}
                             </span>
                             <div className="business-item-name">
-                              <span className="business-product-sku">מק״ט <bdi>{r.sku}</bdi></span>
+                              {r.sku && <span className="business-product-sku">מק״ט <bdi>{r.sku}</bdi></span>}
                               <h4 dir="auto">{rp.name}</h4>
                             </div>
                             <button className="business-row-link" type="button" aria-label={`הסרת ${rp.name}`} onClick={() => removeRow(ri)}>הסרה</button>
@@ -338,7 +338,7 @@ export function BusinessView() {
                           <div key={r.id} style={{ display: "flex", justifyContent: "space-between", gap: 16, borderTop: "1px solid #EFEFEC", paddingTop: 12 }}>
                             <span>
                               <b style={{ display: "block" }}>{rp.name}{r.color ? " · " + colorLabel(r.color) : ""}</b>
-                              <span className="business-product-sku">מק״ט <bdi>{r.sku}</bdi></span>
+                              {r.sku && <span className="business-product-sku">מק״ט <bdi>{r.sku}</bdi></span>}
                               <span className="muted" dir="ltr" style={{ display: "block", textAlign: "right" }}>{ent.length ? ent.map(([z, v]) => `${z} × ${v}`).join("   ") : "ללא כמויות"}</span>
                             </span>
                             <b>{n} יח׳</b>
@@ -360,7 +360,7 @@ export function BusinessView() {
                 {err && <span className="err" role="alert">{err}</span>}
                 <div className="business-form-actions">
                   {step > 0 && <button disabled={sending} className="btn btn-line" style={{ padding: "0 24px" }} onClick={() => go(step - 1)}><IconBack /> חזרה</button>}
-                  <button disabled={sending} className="btn" style={{ flex: 1, fontSize: 16 }} onClick={() => step < 3 ? go(step + 1) : void submit()}>
+                  <button disabled={sending || (step === 0 && !products.length)} className="btn" style={{ flex: 1, fontSize: 16 }} onClick={() => step < 3 ? go(step + 1) : void submit()}>
                     {step < 3 ? `המשך · ${LABELS[step + 1]}` : sending ? "שולחים את הבקשה…" : "שליחת בקשה להצעת מחיר"}
                     <IconFwd />
                   </button>

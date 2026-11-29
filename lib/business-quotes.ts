@@ -19,10 +19,30 @@ const CATALOG_SKU_ALIASES: Partial<Record<(typeof BUSINESS_SKUS)[number], string
   "115": "115-6", "528": "528N-5", "097": "097N", "004": "004-1",
 };
 
-export function businessProductOptions(products: Product[]): ProductOption[] {
+export function isBusinessQuoteProduct(product: Product) {
+  return !product.bundleSourceId && product.sizes.length > 0;
+}
+
+export function businessQuoteProductId(product: Product) {
+  return product.shopifyProductId || product.id;
+}
+
+export function businessProductSku(product: Product) {
+  return product.sku?.trim() || product.choices?.find(choice => choice.sku?.trim())?.sku?.trim() || "";
+}
+
+export function businessProductOptions(products: Product[], productIds?: readonly string[]): ProductOption[] {
+  if (productIds) {
+    const byId = new Map(products.filter(isBusinessQuoteProduct).map(product => [businessQuoteProductId(product), product]));
+    return [...new Set(productIds)].flatMap(id => {
+      const product = byId.get(id);
+      return product ? [{ sku: businessProductSku(product), product }] : [];
+    });
+  }
+
   const bySku = new Map<string, Product>();
   for (const product of products) {
-    if (product.bundleSourceId || !product.sizes.length) continue;
+    if (!isBusinessQuoteProduct(product)) continue;
     for (const sku of [product.sku, ...(product.choices?.map((choice) => choice.sku) ?? [])]) {
       const key = sku?.trim().toUpperCase();
       if (key && !bySku.has(key)) bySku.set(key, product);

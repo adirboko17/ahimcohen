@@ -94,6 +94,7 @@ export type AdminRedirect = { id: string; slug: string; destination: string };
 export type AdminSale = { id: string; title: string; productId: string; variantId: string; quantity: number; code: string; url: string };
 
 export type AdminStore = {
+  businessQuoteProductIds?: string[];
   colorMappings?: import("../color-families").ColorMappings;
   categoryPlacements?: import("../category-placement").CategoryPlacement[];
   categoryAdjustments?: Record<string, import("../category-sorting").CategoryAdjustment>;

@@ -1,0 +1,44 @@
+.manager, .panels { display: grid; gap: 16px; }
+.panels { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.panel { padding: 18px; min-width: 0; }
+.selection { border-block-start: 3px solid var(--yellow); }
+.heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block-end: 12px; }
+.heading h2 { margin: 0; font-size: 21px; line-height: 1.2; }
+.count { background: var(--admin-soft); border: 1px solid var(--admin-border); border-radius: 999px; padding: 3px 10px; white-space: nowrap; font-size: 13px; font-weight: 700; }
+.search { display: flex; align-items: center; gap: 9px; border: 1px solid var(--admin-border); border-radius: 7px; background: var(--admin-soft); padding-inline: 10px; margin-block-end: 6px; }
+.search:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.search span { display: flex; }
+.search input { flex: 1; min-width: 0; min-height: 42px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; }
+.search input:placeholder-shown { direction: rtl; }
+.list { list-style: none; padding: 0; margin: 0; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 8px; border-block-end: 1px solid var(--admin-border); }
+.row:last-child { border-block-end: 0; }
+.product { display: flex; align-items: center; min-width: 0; gap: 9px; overflow-wrap: anywhere; }
+.toggle, .remove, .more { font: inherit; font-size: 14px; font-weight: 700; }
+.toggle, .remove { display: inline-flex; justify-content: center; align-items: center; gap: 4px; padding-inline: 8px; min-height: 36px; flex: none; border: 1px solid var(--admin-border); border-radius: 6px; background: white; color: var(--ink); }
+.toggle { min-width: 72px; }
+.toggle span, .remove span { display: flex; }
+.toggle[aria-pressed="true"] { border-color: #efd77c; background: #fff7d4; }
+.toggle:hover, .remove:hover { border-color: var(--ink); }
+.remove:hover { color: var(--red); }
+.toggle:disabled, .remove:disabled, .actions button:disabled { opacity: .55; cursor: default; }
+.more { display: block; width: 100%; min-height: 40px; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-soft); color: var(--ink); margin-block-start: 10px; }
+.more:hover { border-color: var(--ink); }
+.empty { margin: 8px 0 0; padding: 16px 12px; background: var(--admin-soft); border: 1px dashed var(--admin-border); border-radius: 7px; color: var(--muted); }
+.footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 16px; }
+.footer:focus-within { z-index: 1; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions span { display: flex; }
+.note { margin: 0; font-size: 14px; color: var(--muted); }
+.panel > .note { margin-block-start: 10px; }
+
+@media (max-width: 850px) {
+  .panels { grid-template-columns: minmax(0, 1fr); }
+  .footer { position: sticky; bottom: 8px; }
+}
+@media (max-width: 480px) {
+  .panel { padding: 12px; }
+  .footer { padding: 12px; }
+  .actions { width: 100%; }
+  .actions > * { flex: 1; padding-inline: 9px; white-space: nowrap; }
+}

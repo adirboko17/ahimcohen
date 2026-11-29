@@ -17,11 +17,15 @@ function setup() {
   const writes = new Map();
   const storage = { adminRequest: async (path, { body }) => { writes.set(path, body); } };
   const product = { id: "shirt", sku: "115-6", name: "חולצה", colors: ["לבן"], sizes: ["S", "XL"] };
+  const pants = { ...product, id: "pants", shopifyProductId: "gid://shopify/Product/42", sku: "CUSTOM-2", name: "מכנסיים" };
+  const products = [product, pants, { ...product, id: "bundle", bundleSourceId: pants.id }, { ...product, id: "unsized", sizes: [] }];
+  const settings = {};
   const repo = load("lib/admin/business-quotes.ts", {
     "server-only": {}, "./database": storage, "@/lib/business-quotes": load("lib/business-quotes.ts"),
+    "./storage": { readAdminStore: async () => settings, changeAdminStore: async update => update(settings) },
     "@/lib/catalog": { colorLabel: value => value }, "@/lib/sizes": load("lib/sizes.ts"),
     "@/lib/shopify/config": { shopDomain: () => "test.invalid" },
-    "@/lib/shopify/load-catalog": { loadShopCatalog: async () => ({ products: [product] }) },
+    "@/lib/shopify/load-catalog": { loadShopCatalog: async () => ({ products }) },
   });
   const input = {
     contact: { org: "עסק", name: "איש קשר", phone: "0123456789", email: "", notes: "" },
@@ -36,8 +40,44 @@ function setup() {
     if (logo) form.set("logo", logo);
     return form;
   }
-  return { repo, writes, storage, input, form };
+  return { repo, writes, storage, settings, products, input, form };
 }
+
+test("a configured quote list keeps its order and an explicitly empty list stays empty", () => {
+  const { products } = setup();
+  const { businessProductOptions } = load("lib/business-quotes.ts");
+  assert.deepEqual(businessProductOptions(products).map(option => option.sku), ["115"]);
+  assert.deepEqual(businessProductOptions(products, []).map(option => option.sku), []);
+  assert.deepEqual(businessProductOptions(products, ["gid://shopify/Product/42", "bundle", "shirt", "missing", "gid://shopify/Product/42", "unsized"])
+    .map(option => [option.product.id, option.sku]), [["pants", "CUSTOM-2"], ["shirt", "115-6"]]);
+});
+
+test("only the current admin selection can be submitted for quotes after a saved change", async () => {
+  const { repo, writes, settings, input, form } = setup();
+  const save = async (ids, baseline = null) => {
+    const data = new FormData();
+    data.set("productIds", JSON.stringify(ids));
+    data.set("baseline", JSON.stringify(baseline));
+    return repo.saveBusinessProducts(data);
+  };
+  const pants = "gid://shopify/Product/42";
+  for (const ids of [["missing"], ["bundle"], ["unsized"], [pants, pants], pants]) {
+    assert.equal((await save(ids)).ok, false);
+    assert.equal(settings.businessQuoteProductIds, undefined);
+  }
+  assert.equal((await save([pants])).ok, true);
+  assert.equal((await save([pants])).ok, true, "retrying a successful save is idempotent");
+  assert.equal((await save(["shirt"])).ok, false, "a stale editor cannot replace the latest list");
+  await assert.rejects(repo.submitBusinessQuote(form()), repo.InvalidQuote);
+  assert.equal(writes.size, 0);
+  input.items[0] = { ...input.items[0], pid: "pants", sku: "CUSTOM-2" };
+  await repo.submitBusinessQuote(form());
+  assert.equal(JSON.parse([...writes.values()][0]).items[0].name, "מכנסיים");
+  assert.equal((await save([], [pants])).ok, true);
+  assert.deepEqual(settings.businessQuoteProductIds, []);
+  await assert.rejects(repo.submitBusinessQuote(form()), repo.InvalidQuote);
+  assert.equal(writes.size, 1);
+});
 
 test("business quotes preserve size quantities, SKU aliases, both placements and the original logo across retries", async () => {
   const { repo, writes, input, form } = setup();

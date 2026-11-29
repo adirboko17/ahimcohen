@@ -1,11 +1,12 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { brandingOptions, businessProductOptions, logoError, maxQuantity, maxQuoteItems, type BusinessQuote, type ProductOption } from "@/lib/business-quotes";
+import { brandingOptions, businessProductOptions, businessQuoteProductId, isBusinessQuoteProduct, logoError, maxQuantity, maxQuoteItems, type BusinessQuote, type ProductOption } from "@/lib/business-quotes";
 import { colorLabel } from "@/lib/catalog";
 import { productSizeOptions } from "@/lib/sizes";
 import { shopDomain } from "@/lib/shopify/config";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
 import { adminRequest } from "./database";
+import { AdminEditBusy, changeAdminStore, readAdminStore } from "./storage";
 
 const bucket = "ahim-business-quotes";
 const pageSize = 15;
@@ -13,6 +14,38 @@ const objectPath = (folder: "logos" | "requests", name: string, read = false) =>
   "/storage/v1/object/" + (read ? "authenticated/" : "") + bucket + "/" + shopDomain() + "/" + folder + "/" + name;
 export const quoteIdPattern = /^[a-f0-9]{64}$/;
 export class InvalidQuote extends Error {}
+
+class BusinessProductsChanged extends Error {}
+
+export async function saveBusinessProducts(form: FormData) {
+  const invalid = { ok: false, message: "רשימת המוצרים אינה תקינה." };
+  const raw = form.get("productIds");
+  const baseline = form.get("baseline");
+  if (typeof raw !== "string" || typeof baseline !== "string") return invalid;
+  let ids: unknown;
+  try { ids = JSON.parse(raw); } catch { return invalid; }
+  if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id) || new Set(ids).size !== ids.length) return invalid;
+
+  if (ids.length) {
+    const { products } = await loadShopCatalog();
+    const eligible = new Set(products.filter(isBusinessQuoteProduct).map(businessQuoteProductId));
+    if (ids.some(id => !eligible.has(id))) return { ok: false, message: "חלק מהמוצרים כבר אינם זמינים בקטלוג. רעננו את הדף ועדכנו את הרשימה." };
+  }
+  try {
+    await changeAdminStore(store => {
+      const saved = JSON.stringify(store.businessQuoteProductIds ?? null);
+      if (saved !== baseline && saved !== raw) throw new BusinessProductsChanged();
+      store.businessQuoteProductIds = ids;
+    });
+  } catch (error) {
+    if (error instanceof BusinessProductsChanged) {
+      return { ok: false, message: "הרשימה השתנתה בחלון אחר. רעננו את הדף וערכו את הרשימה המעודכנת." };
+    }
+    if (error instanceof AdminEditBusy) return { ok: false, message: error.message };
+    throw error;
+  }
+  return { ok: true, message: "הרשימה נשמרה ועודכנה בטופס ההזמנות לעסקים." };
+}
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new InvalidQuote("פרטי הבקשה אינם תקינים.");
@@ -68,7 +101,8 @@ export async function submitBusinessQuote(form: FormData) {
   const fileError = logo && logoError(logo);
   if (fileError) throw new InvalidQuote(fileError);
   if (!Array.isArray(input.items) || !input.items.length || input.items.length > maxQuoteItems) throw new InvalidQuote("בדקו את רשימת הפריטים.");
-  const options = businessProductOptions((await loadShopCatalog()).products);
+  const [catalog, settings] = await Promise.all([loadShopCatalog(), readAdminStore()]);
+  const options = businessProductOptions(catalog.products, settings.businessQuoteProductIds);
   const items = input.items.map(row => quoteItem(row, options));
   const quote: BusinessQuote = { contact, items, branding, logoName: logo?.name ?? "" };
   const body = JSON.stringify(quote);
