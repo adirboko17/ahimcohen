@@ -6,14 +6,9 @@ import { useCatalog } from "@/lib/catalog-context";
 import { startBrandAutoplay } from "@/lib/brand-carousel-autoplay";
 
 export function BrandGrid({ featured = false }: { featured?: boolean }) {
-  const { products, brands: directory, brand: findBrand } = useCatalog();
+  const { brandCounts: counts, brands: directory } = useCatalog();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("featured");
-  const counts = new Map<string, number>();
-  for (const product of products) {
-    const brand = findBrand(product.brand);
-    if (brand) counts.set(brand.name, (counts.get(brand.name) ?? 0) + 1);
-  }
   const allBrands = directory.filter(brand => counts.has(brand.name));
   const search = query.trim().toLocaleLowerCase().replace(/[\s-]+/g, "");
   const brands = featured ? allBrands.filter(brand => brand.featured || brand.id === "neri") : allBrands.filter(brand =>

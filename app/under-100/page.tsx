@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import { Under100Listing } from "@/components/Under100";
+import { CatalogSeed } from "@/lib/catalog-context";
+import { catalogSelectors } from "@/lib/catalog-seeds";
+import { catalogSeed } from "@/lib/storefront-catalog-data";
 import { storefrontCanonical } from "@/lib/storefront-seo";
 
 export const metadata: Metadata = {
@@ -8,6 +11,8 @@ export const metadata: Metadata = {
   alternates: storefrontCanonical("/under-100"),
 };
 
-export default function Page() {
-  return <Under100Listing />;
+export default async function Page() {
+  return <CatalogSeed catalog={await catalogSeed(catalogSelectors.under100())}>
+    <Under100Listing />
+  </CatalogSeed>;
 }

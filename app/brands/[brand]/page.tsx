@@ -4,6 +4,9 @@ import { BrandView } from "@/components/BrandView";
 import { brandById, catalogBrands } from "@/lib/brands";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
 import { storefrontCanonical } from "@/lib/storefront-seo";
+import { CatalogSeed } from "@/lib/catalog-context";
+import { catalogSelectors } from "@/lib/catalog-seeds";
+import { catalogSeed } from "@/lib/storefront-catalog-data";
 import { cache } from "react";
 
 const resolveBrand = cache(async (id: string) => {
@@ -27,5 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function Page({ params }: Props) {
   const brand = await resolveBrand((await params).brand);
   if (!brand) notFound();
-  return <BrandView key={brand.id} brand={brand} />;
+  return <CatalogSeed key={brand.id} catalog={await catalogSeed(catalogSelectors.brand(brand))}>
+    <BrandView brand={brand} />
+  </CatalogSeed>;
 }

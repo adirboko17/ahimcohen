@@ -5,7 +5,8 @@ import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useCatalog } from "@/lib/catalog-context";
 import { useCategoryHistory } from "@/lib/category-history";
-import { featuredUnder100, productsUnder100, type BudgetItem } from "@/lib/under-100";
+import type { BudgetPick } from "@/lib/home-sections";
+import { productsUnder100, type BudgetItem } from "@/lib/under-100";
 import { ProductTile } from "./ProductTile";
 import { CategoryScroller } from "./CategoryScroller";
 import { MobileFilterSheet } from "./MobileFilterSheet";
@@ -29,9 +30,12 @@ function BudgetGrid({ items }: { items: BudgetItem[] }) {
   );
 }
 
-export function Under100Section({ seed }: { seed: number }) {
-  const { products } = useCatalog();
-  const items = useMemo(() => featuredUnder100(productsUnder100(products), seed), [products, seed]);
+export function Under100Section({ picks }: { picks: BudgetPick[] }) {
+  const { product } = useCatalog();
+  const items = useMemo(() => picks.flatMap(({ productId, choiceId }): BudgetItem[] => {
+    const item = product(productId);
+    return item ? [{ product: item, choice: item.choices?.find((choice) => choice.id === choiceId) }] : [];
+  }), [picks, product]);
   if (!items.length) return null;
   return (
     <section className="wrap budget-section" aria-labelledby="budget-title">

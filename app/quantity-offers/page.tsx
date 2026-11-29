@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { QuantityOffersView } from "@/components/QuantityOffersView";
 import { featuredQuantityBundles, publishedQuantityOffers, visibleQuantityOffers } from "@/lib/admin/models";
 import { readAdminStore } from "@/lib/admin/storage";
+import { CatalogSeed } from "@/lib/catalog-context";
+import { catalogSelectors } from "@/lib/catalog-seeds";
+import { catalogSeed } from "@/lib/storefront-catalog-data";
 import { storefrontCanonical } from "@/lib/storefront-seo";
 
 export const metadata: Metadata = {
@@ -12,5 +15,8 @@ export const metadata: Metadata = {
 
 export default async function Page() {
   const admin = await readAdminStore();
-  return <QuantityOffersView managedOffers={publishedQuantityOffers(visibleQuantityOffers(admin))} featuredBundles={featuredQuantityBundles(admin.bundles)} />;
+  const settings = { managedOffers: publishedQuantityOffers(visibleQuantityOffers(admin)), featuredBundles: featuredQuantityBundles(admin.bundles) };
+  return <CatalogSeed catalog={await catalogSeed(catalogSelectors.offers(settings))}>
+    <QuantityOffersView {...settings} />
+  </CatalogSeed>;
 }

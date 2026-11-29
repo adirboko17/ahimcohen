@@ -1,5 +1,5 @@
 import type { Product } from "./catalog";
-import { complementaryAccessories } from "./product-recommendations";
+import { complementaryAccessories, similarProducts } from "./product-recommendations";
 
 export type SetOffer = {
   shopifyId: string;
@@ -21,6 +21,15 @@ export function setExtras(base: Product, products: Product[], setting?: ProductS
     const item = products.find(p => p.id === id);
     return item && (!item.choices?.length || item.choices.some(v => v.available)) ? [item] : [];
   });
+}
+
+export function productRecommendations(base: Product, products: Product[], setting?: ProductSet) {
+  const accessories = complementaryAccessories(base, products);
+  return {
+    accessories,
+    extras: setting ? setExtras(base, products, setting) : accessories.slice(0, 2),
+    related: similarProducts(base, products.filter((item) => !accessories.some((accessory) => accessory.id === item.id))),
+  };
 }
 
 export function accessoryColor(product: Product) {

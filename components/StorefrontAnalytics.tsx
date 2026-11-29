@@ -21,24 +21,30 @@ export function StorefrontViews() {
   const params = useSearchParams();
   const { product } = useCatalog();
   const lastView = useRef("");
+  const lastProductView = useRef("");
   useEffect(() => {
     const url = new URL(window.location.href);
     // Account callbacks and admin routes can contain private information.
     if (/^\/(admin|account|api)(\/|$)/.test(pathname)) {
       lastView.current = "";
+      lastProductView.current = "";
       return;
     }
     const bus = window.Shopify?.analytics;
-    if (!bus || lastView.current === url.href) return;
-    lastView.current = url.href;
-    bus.publish(AnalyticsEvent.PAGE_VIEWED, { url: url.href });
+    if (!bus) return;
+    if (lastView.current !== url.href) {
+      lastView.current = url.href;
+      bus.publish(AnalyticsEvent.PAGE_VIEWED, { url: url.href });
+    }
     const match = /^\/p\/([^/]+)\/?$/.exec(pathname);
-    if (!match) return;
+    // The page's product may become available only after the page renders.
+    if (!match || lastProductView.current === url.href) return;
     const item = product(decodeURIComponent(match[1]));
     const choices = item?.choices ?? [];
     const variant = choices.find(v => v.available && (!params.get("color") || params.get("color") === v.color)
       && (!params.get("size") || params.get("size") === v.size)) ?? choices.find(v => v.available) ?? choices[0];
     if (!item?.shopifyProductId || !variant) return;
+    lastProductView.current = url.href;
     bus.publish(AnalyticsEvent.PRODUCT_VIEWED, { url: url.href, products: [{
       id: item.shopifyProductId, title: item.name, vendor: item.shopifyVendor || item.brand || "Ahim Cohenn", quantity: 1,
       variantId: variant.id, variantTitle: [variant.color, variant.size].filter(Boolean).join(" / ") || "Default Title",

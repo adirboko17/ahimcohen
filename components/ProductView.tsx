@@ -12,8 +12,7 @@ import { uniqueColors } from "@/lib/colors";
 import { offerCartQuantity, quantityOffer } from "@/lib/quantity-offers";
 import { useCartQuote } from "@/lib/use-cart-quote";
 import { fmt, priceFor, saleBadge } from "@/lib/pricing";
-import { complementaryAccessories, similarProducts } from "@/lib/product-recommendations";
-import { accessoryColor, setCartId, setExtras, type ProductSet } from "@/lib/product-sets";
+import { accessoryColor, productRecommendations, setCartId, type ProductSet } from "@/lib/product-sets";
 import { productColorIndex, productGalleryImages } from "@/lib/product-selection";
 import { productSizeOptions, sizeLabel } from "@/lib/sizes";
 import { useStore } from "@/lib/store";
@@ -48,9 +47,8 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
   const managed = managedId ? bundles.find((bundle) => bundle.id === managedId) : undefined;
   const packProduct = managed?.cartProductId ? product(managed.cartProductId) : undefined;
   const p = packProduct ?? base;
-  const accP = useMemo(() => base ? complementaryAccessories(base, products) : [], [base, products]);
-  const extras = useMemo(() => !base ? [] : setSetting ? setExtras(base, products, setSetting) : accP.slice(0, 2), [base, products, setSetting, accP]);
-  const related = useMemo(() => base ? similarProducts(base, products.filter((item) => !accP.some((accessory) => accessory.id === item.id))) : [], [base, products, accP]);
+  const { accessories: accP, extras, related } = useMemo(() => base ? productRecommendations(base, products, setSetting)
+    : { accessories: [], extras: [], related: [] }, [base, products, setSetting]);
   const router = useRouter();
   const { addMany, flash, toastOn, cart } = useStore();
   const [color, setColor] = useState(() => {

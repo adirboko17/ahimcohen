@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { productSubcategories, type Category, type Product } from "@/lib/catalog";
-import { canonicalBrandName, uniqueBrandNames, type Brand } from "@/lib/brands";
+import { brandProducts, canonicalBrandName, uniqueBrandNames, type Brand } from "@/lib/brands";
 import { useCatalog } from "@/lib/catalog-context";
 import { categoryProductSelection, categoryVariantFilters } from "@/lib/category-filters";
 import { categoryBatchLimit } from "@/lib/category-sorting";
@@ -41,9 +41,8 @@ function CategoryResults({ catId, categoryFallback, brand, sub, sorting }: Listi
   const [sortDialog, setSortDialog] = useState(false);
   useScrollLock(sheet || sortDialog);
 
-  const categoryProducts = useMemo(() => brand
-    ? products.filter(product => canonicalBrandName(product.brand)?.toLowerCase() === brand.name.toLowerCase())
-    : productsInCategory(catId), [brand, products, catId, productsInCategory]);
+  const categoryProducts = useMemo(() => brand ? brandProducts(products, brand) : productsInCategory(catId),
+    [brand, products, catId, productsInCategory]);
   const catalogCategory = catId ? category(catId) : undefined;
   const cat = useMemo(() => brand ? {
     name: brand.name,

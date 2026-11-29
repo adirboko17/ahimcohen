@@ -4,6 +4,9 @@ import { hasStorefrontSubcategoryChanges, legacyOutdoorFootwearCategoryId, outdo
 import { CategoryView } from "@/components/CategoryView";
 import { loadStorefrontCatalog, storefrontCategoryDefinition } from "@/lib/shopify/storefront-catalog";
 import { storefrontCanonical } from "@/lib/storefront-seo";
+import { CatalogSeed } from "@/lib/catalog-context";
+import { catalogSelectors } from "@/lib/catalog-seeds";
+import { catalogSeed } from "@/lib/storefront-catalog-data";
 
 type Props = { params: Promise<{ cat: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -49,5 +52,7 @@ export default async function Page({ params, searchParams }: Props) {
   const visible = catalog.categories.some((item) => item.id === id);
   const fallback = visible ? undefined : await storefrontCategoryDefinition(id);
   if (!visible && !fallback) notFound();
-  return <CategoryView catId={id} categoryFallback={fallback} />;
+  return <CatalogSeed catalog={await catalogSeed(catalogSelectors.category(id))}>
+    <CategoryView catId={id} categoryFallback={fallback} />
+  </CatalogSeed>;
 }

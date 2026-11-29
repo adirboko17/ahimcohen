@@ -9,7 +9,7 @@ import Link, { useLinkStatus } from "next/link";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { FREE_SHIPPING, phOf, swatchColor, colorLabel } from "@/lib/catalog";
-import { useCatalog } from "@/lib/catalog-context";
+import { useCatalog, useCompleteCatalog } from "@/lib/catalog-context";
 import { categoryProductImage } from "@/lib/category-filters";
 import { fmt } from "@/lib/pricing";
 import { searchCatalogProducts } from "@/lib/product-search";
@@ -98,7 +98,8 @@ export function Overlays() {
           </div>
         </div>}
         <div className="drawer-body">
-          {count === 0 && (
+          {count === 0 && !s.cartRestored && <p className="muted" role="status" style={{ padding: 24, textAlign: "center" }}>טוענים את הסל…</p>}
+          {count === 0 && s.cartRestored && (
             <div className="cart-empty">
               <span className="cart-empty-icon"><IconBag size={38} /></span>
               <h3 className="k">הסל עוד מחכה לך.</h3>
@@ -292,7 +293,7 @@ const searchPreviewLimit = 5;
 
 function SearchModal({ closing, onExited }: { closing: boolean; onExited: () => void }) {
   const s = useStore();
-  const { products, category } = useCatalog();
+  const { products, category, ready } = useCompleteCatalog();
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const input = ref.current;
@@ -350,7 +351,8 @@ function SearchModal({ closing, onExited }: { closing: boolean; onExited: () => 
             </button>
           ))}
         </div>
-        {query && (
+        {query && !ready && <div className="search-results-heading" role="status"><strong>מחפשים בקטלוג…</strong></div>}
+        {query && ready && (
           <>
             <div className="search-results-heading" aria-live="polite">
               {results.length > searchPreviewLimit ? (

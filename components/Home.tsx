@@ -12,19 +12,17 @@ import { Under100Section } from "./Under100";
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { FREE_SHIPPING, KITS, phOf } from "@/lib/catalog";
+import { FREE_SHIPPING, phOf } from "@/lib/catalog";
 import { BrandGrid } from "./BrandGrid";
 import { useCatalog } from "@/lib/catalog-context";
-import type { AdminBundle, AdminHero } from "@/lib/admin/models";
-import { heroDeals } from "@/lib/hero-deals";
+import type { AdminHero } from "@/lib/admin/models";
+import { homeSections, type BudgetPick, type HomeKit } from "@/lib/home-sections";
 import { fmt, priceFor } from "@/lib/pricing";
 import { productSizeOptions } from "@/lib/sizes";
-import { offerPercentage, storefrontOffers, type OfferSettings, type ProductPromotion } from "@/lib/storefront-offers";
+import { offerPercentage, type OfferSettings, type ProductPromotion } from "@/lib/storefront-offers";
 import { useScrollLock, useStore } from "@/lib/store";
 import { IconBag, IconCheck, IconLock, IconPhone, IconPin, IconTruck } from "./icons";
 import { ProductTile } from "./ProductTile";
-
-const winterBannerProductId = "ahim-16d0c6eb9436254a-15407763554491";
 
 function BannerScene({ scene }: { scene: string }) {
   return (
@@ -219,10 +217,10 @@ function DealsCarousel({ deals }: { deals: ProductPromotion[] }) {
   );
 }
 
-type Kit = Pick<AdminBundle, "id" | "name" | "items" | "total" | "bundleProductId"> & { cartProductId?: string };
+type Kit = HomeKit;
 
-export function Home({ heroPreview, promotions = [], bundles = [], offerSettings, showNewArrivals = false, budgetSeed = 0 }: {
-  budgetSeed?: number;
+export function Home({ heroPreview, promotions = [], bundles = [], offerSettings, showNewArrivals = false, budget = [] }: {
+  budget?: BudgetPick[];
   heroPreview?: "wide" | "fade";
   promotions?: AdminHero[];
   bundles?: Kit[];
@@ -230,21 +228,13 @@ export function Home({ heroPreview, promotions = [], bundles = [], offerSettings
   showNewArrivals?: boolean;
 } = {}) {
   const { addMany } = useStore();
-  const { products, categories, product } = useCatalog();
-  const pictured = products.filter((item) => item.imgs?.[0]);
-  const deals = useMemo(() => heroDeals(storefrontOffers(products, product, offerSettings)), [products, product, offerSettings]);
-  const best = (pictured.length ? pictured : products).slice(0, 8);
+  const catalog = useCatalog();
+  const { products, categories, product } = catalog;
+  const { deals, best, winterBannerProduct, winterLinks, kits } = useMemo(() => homeSections(catalog, offerSettings, bundles),
+    [catalog, offerSettings, bundles]);
   const shop = categories[0];
   const footwear = categories.find((category) => category.id === "shoes");
   const winter = categories.find((category) => category.id === "winter");
-  const winterBannerProduct = product(winterBannerProductId);
-  const winterLinks = (winter?.subs ?? []).slice(0, 3).map((name) => ({
-    name,
-    image: products.find((item) => item.cat === winter?.id && item.sub === name && item.imgs?.[0])?.imgs?.[0],
-  }));
-  const allKits: Kit[] = [...bundles, ...KITS];
-  const kits = allKits.filter((kit) => kit.items.every(([pid]) => product(pid)) && (!kit.bundleProductId || product(kit.bundleProductId))
-    && (!kit.cartProductId || product(kit.cartProductId)));
   const [kitId, setKitId] = useState<string | null>(null);
   const [kOff, setKOff] = useState<Record<string, boolean>>({});
   const [kSize, setKSize] = useState<Record<string, string>>({});
@@ -401,7 +391,7 @@ export function Home({ heroPreview, promotions = [], bundles = [], offerSettings
         </section>
       )}
 
-      <Under100Section seed={budgetSeed} />
+      <Under100Section picks={budget} />
 
       {kits.length > 0 && <section className="wrap sec">
         <div className="sec-head">

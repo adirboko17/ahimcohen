@@ -9,9 +9,15 @@ import { CartContents } from "./CartContents";
 import { CheckoutButton } from "./CheckoutButton";
 
 export function CheckoutView() {
-  const { cart, pricing: math, cartQuote } = useStore();
+  const { cart, cartRestored, pricing: math, cartQuote } = useStore();
   const { categories } = useCatalog();
   const [paying, setPaying] = useState(false);
+
+  if (cart.length === 0 && !cartRestored) {
+    return <main className="wrap-s" style={{ padding: "64px 0" }} aria-busy="true">
+      <p className="muted" role="status" style={{ fontSize: 17 }}>טוענים את הסל…</p>
+    </main>;
+  }
 
   if (cart.length === 0) {
     return (

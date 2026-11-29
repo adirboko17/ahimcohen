@@ -13,9 +13,8 @@ import { IconBag, IconLock, IconMenu, IconSearch, IconUser } from "./icons";
 const brandsMenu = "/brands";
 
 function BrandsMenu({ onSelect }: { onSelect: () => void }) {
-  const { brands, products, brand: findBrand } = useCatalog();
-  const active = new Set(products.map(product => findBrand(product.brand)?.id));
-  const visibleBrands = brands.filter(brand => active.has(brand.id)).slice(0, 30);
+  const { brands, brandCounts } = useCatalog();
+  const visibleBrands = brands.filter(brand => brandCounts.has(brand.name)).slice(0, 30);
 
   return (
     <section className="mega brands-mega" id="header-brands-menu" aria-label="מותגים">

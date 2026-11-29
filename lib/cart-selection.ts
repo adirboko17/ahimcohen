@@ -3,6 +3,17 @@ import type { CartLine } from "./types";
 import { matchesColorFilter } from "./colors";
 import { productSizeOptions, sizeLabel } from "./sizes";
 
+/** The saved cart, plus anything added before it could be restored. */
+export function mergeCartLines(saved: CartLine[], added: CartLine[]): CartLine[] {
+  const merged = saved.slice();
+  for (const line of added) {
+    const index = merged.findIndex((item) => item.key === line.key);
+    if (index < 0) merged.push(line);
+    else merged[index] = { ...merged[index], qty: merged[index].qty + line.qty, unitPrice: line.unitPrice, variantId: line.variantId };
+  }
+  return merged;
+}
+
 // Change exactly one physical unit, even when identical variants share a cart line.
 export function updateCartUnitSelection(cart: CartLine[], key: string, product: Product, selection: { color: string; size: string }, instanceId: string): CartLine[] {
   const source = cart.find((line) => line.key === key && line.pid === product.id);

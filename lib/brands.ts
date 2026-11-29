@@ -104,6 +104,10 @@ export const brandByName = (name?: string) => {
   return canonical ? brandsByName.get(canonical.toLowerCase()) : undefined;
 };
 
+export function brandProducts<T extends { brand?: string }>(products: T[], brand: Brand) {
+  return products.filter(product => canonicalBrandName(product.brand)?.toLowerCase() === brand.name.toLowerCase());
+}
+
 /** Include brands explicitly assigned by an admin alongside the curated directory. */
 export function catalogBrands(products: { id: string; brand?: string }[]): Brand[] {
   const brands = new Map(brandsByName);

@@ -3,11 +3,11 @@ const { test } = require("node:test");
 const { readFileSync } = require("node:fs");
 const { resolve, dirname } = require("node:path");
 const ts = require("typescript");
-function load(file) {
+function load(file, deps = {}) {
   const full = resolve(__dirname, "..", file);
   const code = ts.transpileModule(readFileSync(full, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const loaded = { exports: {} };
-  new Function("require", "module", "exports", code)((id) => load(resolve(dirname(full), id + ".ts")), loaded, loaded.exports);
+  new Function("require", "module", "exports", code)((id) => deps[id] ?? load(resolve(dirname(full), id + ".ts")), loaded, loaded.exports);
   return loaded.exports;
 }
 const { quantitySelection, changeQuantityUnitColor } = load("lib/quantity-selection.ts");
@@ -92,8 +92,7 @@ function productHarness(item = product, props = {}, packProduct, extras = []) {
     "@/lib/catalog-context": { useCatalog: () => ({ product: (id) => [item, ...extras, packProduct].find(p => p?.id === id), category: () => ({ name: "ביגוד" }), products: [item, ...extras], brand: () => undefined }) },
     "@/lib/colors": { uniqueColors: (colors) => colors },
     "@/lib/product-selection": { productColorIndex: () => 0, productGalleryImages: () => [] },
-    "@/lib/product-recommendations": { complementaryAccessories: () => [], similarProducts: () => [] },
-    "@/lib/product-sets": load("lib/product-sets.ts"),
+    "@/lib/product-sets": load("lib/product-sets.ts", { "./product-recommendations": { complementaryAccessories: () => [], similarProducts: () => [] } }),
     "@/lib/pricing": { fmt: String, priceFor: (p, qty) => p.price * qty, saleBadge: () => "" },
     "@/lib/sizes": load("lib/sizes.ts"),
     "@/lib/quantity-offers": load("lib/quantity-offers.ts"),

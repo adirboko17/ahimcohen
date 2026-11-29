@@ -205,6 +205,14 @@ test("empty subcategories show no unrelated color or size choices and retain the
   assert.match(html, /ניקוי המסננים/);
 });
 
+const routeCatalogSeed = ({ children }) => children;
+const routeSeedSelections = [];
+const routeSeedStubs = {
+  "@/lib/catalog-context": { CatalogSeed: routeCatalogSeed },
+  "@/lib/catalog-seeds": { catalogSelectors: new Proxy({}, { get: (_, page) => (...args) => ({ page, args }) }) },
+  "@/lib/storefront-catalog-data": { catalogSeed: async (selection) => { routeSeedSelections.push(selection); return { c: [], p: [] }; } },
+};
+
 test("old subcategory links redirect to the current label and preserve other query values", async () => {
   const redirects = [];
   const { default: CategoryPage } = load("app/c/[cat]/page.tsx", {
@@ -212,6 +220,7 @@ test("old subcategory links redirect to the current label and preserve other que
     "@/lib/category-placement": placement,
     "@/components/CategoryView": {},
     "@/lib/shopify/storefront-catalog": {},
+    ...routeSeedStubs,
   });
   for (const { parentId, sub, previous } of [placement.winterOuterwear, placement.bagsAndWallets, placement.socksAndUnderwear]) {
     for (const legacy of previous) {
@@ -427,8 +436,7 @@ function renderProduct(product, initialColor, initialSize, extras = [], fromQuan
     "@/lib/product-selection": productSelection,
     "@/lib/quantity-offers": load("lib/quantity-offers.ts"),
     "@/lib/use-cart-quote": { useCartQuote: () => ({ pending: false }) },
-    "@/lib/product-recommendations": { complementaryAccessories: () => extras, similarProducts: () => [] },
-    "@/lib/product-sets": load("lib/product-sets.ts", { "./product-recommendations": load("lib/product-recommendations.ts") }),
+    "@/lib/product-sets": load("lib/product-sets.ts", { "./product-recommendations": { complementaryAccessories: () => extras, similarProducts: () => [] } }),
     "@/lib/sizes": sizes,
     "@/lib/pricing": { fmt: String, priceFor: (p, qty) => p.price * qty, saleBadge: () => "Sale" },
     "@/lib/store": { useStore: () => ({ cart: [] }), useScrollLock: () => {} },
@@ -570,7 +578,10 @@ test("unknown URL colors fall back safely and a missing color photo uses the mai
 });
 
 const routeProductView = () => null;
-const productPageProps = element => React.Children.toArray(element.props.children).find(child => child.type === routeProductView).props;
+const productPageProps = element => {
+  const seed = React.Children.toArray(element.props.children).find(child => child.type === routeCatalogSeed);
+  return React.Children.toArray(seed.props.children).find(child => child.type === routeProductView).props;
+};
 
 test("product route forwards the color query for initial rendering, ignoring repeated parameters", async () => {
   const { default: Page } = load("app/p/[id]/page.tsx", {
@@ -581,6 +592,7 @@ test("product route forwards the color query for initial rendering, ignoring rep
     "@/lib/admin/storage": { readAdminStore: async () => ({ reviews: [], bundles: [], offers: [], sets: [] }) },
     "@/lib/admin/reviews": { publishedReviews: async () => [] },
     "@/lib/shopify/load-catalog": { loadShopCatalog: async () => ({ products: picturedCatalog }) },
+    ...routeSeedStubs,
   });
   for (const color of ["white", "לבן", undefined, ["white", "navy"]]) {
     const requestedSize = Array.isArray(color) ? ["M", "L"] : "L";
@@ -615,9 +627,11 @@ test("product route exposes only its published bundle tiers without exposing dis
       { id: "draft-offer", productId: "variants", active: false, total: 42, quantity: 2, sourceVariantIds: ["private"] },
     ] }) },
     "@/lib/shopify/load-catalog": { loadShopCatalog: async () => ({ products: [...picturedCatalog, pack] }) },
+    ...routeSeedStubs,
   });
   const element = await Page({ params: Promise.resolve({ id: "variants" }), searchParams: Promise.resolve({ bundle: "three" }) });
   assert.equal(productPageProps(element).initialBundle, "three");
+  assert.deepEqual(routeSeedSelections.at(-1), { page: "product", args: ["variants", undefined, productPageProps(element).bundles] });
   assert.deepEqual(productPageProps(element).bundles, [
     { id: "two", name: "זוג", quantity: 2, total: 120 },
     { id: "three", name: "שלישייה", quantity: 3, total: 160 },

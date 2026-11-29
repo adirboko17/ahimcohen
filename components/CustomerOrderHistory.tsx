@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useCatalog } from "@/lib/catalog-context";
+import { useCompleteCatalog } from "@/lib/catalog-context";
 import { orderCartSelection, type CustomerOrder, type HistoryLine, type HistoryPage, type OrderHistoryPage } from "@/lib/customer-orders";
 import { useStore } from "@/lib/store";
 import { IconPackages } from "./icons";
@@ -70,7 +70,7 @@ export function CustomerOrderHistory() {
 }
 
 function OrderCard({ order, fetchPage }: { order: CustomerOrder; fetchPage: FetchPage }) {
-  const { product } = useCatalog();
+  const { product, ready } = useCompleteCatalog();
   const { addMany, cart } = useStore();
   const [lines, setLines] = useState<HistoryLine[] | null>(null);
   const [partial, setPartial] = useState(false);
@@ -119,7 +119,7 @@ function OrderCard({ order, fetchPage }: { order: CustomerOrder; fetchPage: Fetc
     {error && <p role="alert">טעינת פריטי ההזמנה נכשלה. אפשר לנסות שוב.</p>}
     {partial && selection && <p role="status">{selection.unavailable.length ? "הפריטים הבאים אינם זמינים להזמנה חוזרת באותו הרכב או בכמות המבוקשת: " + selection.unavailable.join(" · ") : "אין פריטים זמינים להוספה."}</p>}
     <div className={styles.orderActions}>
-      <button type="button" className="btn btn-yellow" disabled={busy} onClick={() => {
+      <button type="button" className="btn btn-yellow" disabled={busy || !ready} onClick={() => {
         if (partial && selection?.items.length) { addMany(selection.items, true); setPartial(false); }
         else void open(true);
       }}>{partial && selection?.items.length ? "הוספת הפריטים הזמינים לסל" : "הזמנה חוזרת"}</button>

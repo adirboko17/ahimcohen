@@ -3,7 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pickVariant } from "./catalog";
 import { useCartAnalytics } from "@/components/StorefrontAnalytics";
-import { useCatalog } from "./catalog-context";
+import { useCatalog, useCatalogPreload } from "./catalog-context";
+import { mergeCartLines } from "./cart-selection";
 import { productSizeOptions, sizeLabel } from "./sizes";
 import { productColorIndex } from "./product-selection";
 import { updateCartSelection, updateCartUnitSelection } from "./cart-selection";
@@ -18,6 +19,8 @@ type Sheet = null | "quick";
 
 type Store = {
   cart: CartLine[];
+  /** False until the saved cart has been restored. */
+  cartRestored: boolean;
   pricing: ReturnType<typeof cartMath>;
   cartQuote: ReturnType<typeof useCartQuote>;
   cartOpen: boolean;
@@ -80,20 +83,34 @@ export function StoreProvider({ children, customerAuth }: { children: React.Reac
   const [ready, setReady] = useState(false);
   useCartAnalytics(ready, cart, cartQuote.quote?.analytics);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const preloadCatalog = useCatalogPreload();
 
   useEffect(() => {
+    // A saved cart can only be checked against the complete catalog.
+    try {
+      if (localStorage.getItem("ahim-cart")?.startsWith("[{")) preloadCatalog();
+    } catch {
+      /* storage unavailable */
+    }
+  }, [preloadCatalog]);
+
+  useEffect(() => {
+    if (ready || !catalog.ready) return;
     try {
       const raw = localStorage.getItem("ahim-cart");
       if (raw) {
         const parsed = JSON.parse(raw) as CartLine[];
-        if (Array.isArray(parsed)) setCart(parsed.filter((l) => l && catalogRef.current.product(l.pid) && l.qty > 0)
-          .map((line) => ({ ...line, instanceId: line.instanceId || crypto.randomUUID() })));
+        if (Array.isArray(parsed)) {
+          const saved = parsed.filter((l) => l && catalogRef.current.product(l.pid) && l.qty > 0)
+            .map((line) => ({ ...line, instanceId: line.instanceId || crypto.randomUUID() }));
+          setCart((added) => mergeCartLines(saved, added));
+        }
       }
     } catch {
       /* ignore broken storage */
     }
     setReady(true);
-  }, []);
+  }, [ready, catalog.ready]);
 
   useEffect(() => {
     if (ready) localStorage.setItem("ahim-cart", JSON.stringify(cart));
@@ -222,6 +239,7 @@ export function StoreProvider({ children, customerAuth }: { children: React.Reac
   const value = useMemo<Store>(
     () => ({
       cart,
+      cartRestored: ready,
       pricing,
       cartQuote,
       cartOpen,
@@ -256,6 +274,7 @@ export function StoreProvider({ children, customerAuth }: { children: React.Reac
     }),
     [
       cart,
+      ready,
       pricing,
       cartQuote,
       cartOpen,

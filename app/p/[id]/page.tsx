@@ -9,6 +9,9 @@ import { publishedReviews } from "@/lib/admin/reviews";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
 import { quantityOffer } from "@/lib/quantity-offers";
 import { productStructuredData, storefrontCanonical, storefrontProductPath } from "@/lib/storefront-seo";
+import { CatalogSeed } from "@/lib/catalog-context";
+import { catalogSelectors } from "@/lib/catalog-seeds";
+import { catalogSeed } from "@/lib/storefront-catalog-data";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ color?: string | string[]; size?: string | string[]; "quantity-offer"?: string | string[]; bundle?: string | string[] }> };
 
@@ -65,9 +68,13 @@ export default async function Page({ params, searchParams }: Props) {
   const initialColor = typeof query.color === "string" ? query.color : undefined;
   const initialSize = typeof query.size === "string" ? query.size : undefined;
   const isBaseSelection = !initialBundle && !fromQuantityOffer && !initialColor && !initialSize;
+  const setSetting = admin.sets.find(setting => setting.id === handle);
+  const shownBundles = offerSelection ?? bundles;
   return <>
     {isBaseSelection && <StructuredData data={productStructuredData(source)} />}
-    <ProductView id={handle} desc={source.desc} setSetting={admin.sets.find(setting => setting.id === handle)} reviews={reviews} bundles={offerSelection ?? bundles} initialBundle={initialBundle}
-      fromQuantityOffer={fromQuantityOffer} initialColor={initialColor} initialSize={initialSize} />
+    <CatalogSeed catalog={await catalogSeed(catalogSelectors.product(handle, setSetting, shownBundles))}>
+      <ProductView id={handle} desc={source.desc} setSetting={setSetting} reviews={reviews} bundles={shownBundles} initialBundle={initialBundle}
+        fromQuantityOffer={fromQuantityOffer} initialColor={initialColor} initialSize={initialSize} />
+    </CatalogSeed>
   </>;
 }

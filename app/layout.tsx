@@ -8,15 +8,8 @@ import { shopDomain } from "@/lib/shopify/config";
 import { PageLoading } from "@/components/PageLoading";
 import { StructuredData } from "@/components/StructuredData";
 import { CatalogProvider } from "@/lib/catalog-context";
-import { packCatalog } from "@/lib/catalog-wire";
-import { loadStorefrontCatalog } from "@/lib/shopify/storefront-catalog";
 import { StoreProvider } from "@/lib/store";
-import { applyAdminProducts } from "@/lib/admin/commerce";
-import { managedBundleProducts } from "@/lib/admin/bundle-catalog";
-import { setCartProducts } from "@/lib/product-sets";
-import { readAdminStore } from "@/lib/admin/storage";
-import { visibleQuantityOffers } from "@/lib/admin/models";
-import { markStorefrontPromotions, storefrontOfferSettings } from "@/lib/storefront-offers";
+import { loadStorefront, storefrontCatalogBody } from "@/lib/storefront-catalog-data";
 import { customerAuthConfig } from "@/lib/customer-auth-config";
 import { storefrontIdentity, storefrontOrigin } from "@/lib/storefront-seo";
 import "./globals.css";
@@ -65,12 +58,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 }
 
 async function ShopLayout({ children }: { children: React.ReactNode }) {
-  const [catalog, admin] = await Promise.all([loadStorefrontCatalog(), readAdminStore()]);
-  const bundleProducts = await managedBundleProducts(catalog.products, admin.bundles, visibleQuantityOffers(admin));
-  const products = [...applyAdminProducts(catalog.products, admin), ...bundleProducts, ...setCartProducts(catalog.products, admin.sets)];
+  const [{ admin, categories, directory }, { version }] = await Promise.all([loadStorefront(), storefrontCatalogBody()]);
   return (
-    <CatalogProvider colorMappings={admin.colorMappings}
-      catalog={packCatalog({ categories: catalog.categories, products: markStorefrontPromotions(products, storefrontOfferSettings(admin)) })}>
+    <CatalogProvider categories={categories} directory={directory} version={version} colorMappings={admin.colorMappings}>
       <StoreProvider customerAuth={customerAuthConfig()}>
         <StorefrontViews />
         <Shell>{children}</Shell>

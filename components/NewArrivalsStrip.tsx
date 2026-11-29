@@ -4,25 +4,17 @@ import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { startLoopAutoplay } from "@/lib/brand-carousel-autoplay";
 import type { Product } from "@/lib/catalog";
+import { latestArrivals } from "@/lib/home-sections";
 import { fmt } from "@/lib/pricing";
 import { ProductImage } from "./ProductImage";
 import { PromotionBadge } from "./PromotionBadge";
-
-const ARRIVAL_LIMIT = 10;
 
 function arrivalLoopLength(track: HTMLElement) {
   return track.firstElementChild?.getBoundingClientRect().width ?? 0;
 }
 
 export function NewArrivalsStrip({ products }: { products: Product[] }) {
-  const latest = useMemo(() => products.flatMap((product) => {
-    const published = Date.parse(product.publishedAt ?? "");
-    const image = product.imgs?.[0];
-    if (!Number.isFinite(published) || !image) return [];
-    if (product.choices?.length && !product.choices.some((choice) => choice.available)) return [];
-    return [{ product, image, published }];
-  }).sort((a, b) => b.published - a.published || a.product.id.localeCompare(b.product.id, "he"))
-    .slice(0, ARRIVAL_LIMIT), [products]);
+  const latest = useMemo(() => latestArrivals(products), [products]);
 
   const trackRef = useRef<HTMLDivElement>(null);
   const titleId = useId();

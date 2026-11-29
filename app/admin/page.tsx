@@ -32,6 +32,8 @@ import "./new-product.css";
 import { BRANDS, uniqueBrandNames } from "@/lib/brands";
 import { adminEmail, emailEnabled } from "@/lib/email/resend";
 import { registerCloudWorker } from "@/lib/suppliers/cloud-worker";
+import { CatalogSeed } from "@/lib/catalog-context";
+import { catalogSeed } from "@/lib/storefront-catalog-data";
 
 export const metadata: Metadata = { title: "ניהול החנות", robots: { index: false, follow: false } };
 
@@ -130,6 +132,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const backHref = tab && (reviewHref || manageHref || editing || heroEditing) ? adminUrl(tab) : undefined;
 
   return (
+    <CatalogSeed catalog={await catalogSeed("all")}>
     <main className="admin-page">
       <header className="admin-header">
         <div className="admin-brand"><Link href="/admin" aria-label="ניהול החנות"><img src="/logo.avif" alt="Cohen Brothers" width={144} /></Link><span>ניהול החנות</span></div>
@@ -224,6 +227,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         </section>
       </div>
     </main>
+    </CatalogSeed>
   );
 }
 
