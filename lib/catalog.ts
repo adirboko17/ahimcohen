@@ -23,6 +23,8 @@ export type VariantChoice = {
   color: string;
   size: string;
   price: number;
+  offerPrice?: number;
+  checkoutPrice?: number;
   available: boolean;
   image?: string;
   sku?: string;
@@ -54,6 +56,8 @@ export type Product = {
   cat: string;
   sub: string;
   price: number;
+  offerPrice?: number;
+  checkoutPrice?: number;
   was?: number;
   saleVariant?: Pick<VariantChoice, "price" | "color" | "size" | "image"> & { regular: number };
   deal?: [number, number];

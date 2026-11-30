@@ -390,6 +390,12 @@ div.admin-product-suggestions { padding: 14px; color: var(--muted); }
 .admin-row-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 8px; }
 .admin-row-link { border: 0; background: none; padding: 7px; font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .admin-row-remove { display: grid; justify-items: end; }
+.admin-main .admin-coupon-delete { color: #a33728; border-color: #ecd8d4; }
+.admin-main .admin-coupon-delete:hover { background: #fff1ef; }
+@media (max-width: 640px) {
+  .admin-coupon { grid-template-columns: minmax(0, 1fr); }
+  .admin-coupon .admin-row-actions { justify-content: flex-start; }
+}
 .admin-row-remove .admin-feedback { max-width: 180px; }
 .admin-main .admin-row-edit { min-height: 36px; }
 

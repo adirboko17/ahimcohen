@@ -5,7 +5,7 @@ import { colorLabel, phOf, type Product } from "@/lib/catalog";
 import { useCatalog } from "@/lib/catalog-context";
 import { cartProductImage } from "@/lib/product-selection";
 import { productSizeOptions, sizeLabel } from "@/lib/sizes";
-import { fmt } from "@/lib/pricing";
+import { checkoutUnit, fmt } from "@/lib/pricing";
 import { useStore } from "@/lib/store";
 import type { CartLine, PackUnit } from "@/lib/types";
 import { ProductImage } from "./ProductImage";
@@ -90,8 +90,13 @@ export function CartItem({ line, product, disabled = false, unitNumber }: { line
   const catalog = useCatalog();
   const { setQtyLine, setLineSelection, setUnitSelection, cartQuote } = useStore();
   const quoted = line.variantId ? cartQuote.quote?.lines[line.variantId] : undefined;
-  const total = quoted ? quoted.total * line.qty / quoted.quantity : line.qty * (line.unitPrice ?? product.price);
-  const regular = quoted ? quoted.regular * line.qty / quoted.quantity : total;
+  const choice = line.variantId
+    ? product.choices?.find(variant => variant.id === line.variantId)
+    : product.choices?.find(variant => variant.color === line.color && variant.size === line.size);
+  const base = choice?.price ?? line.unitPrice ?? product.price;
+  const estimated = checkoutUnit(base, product.price, product.checkoutPrice, choice?.checkoutPrice);
+  const total = quoted ? quoted.total * line.qty / quoted.quantity : line.qty * estimated;
+  const regular = quoted ? quoted.regular * line.qty / quoted.quantity : line.qty * base;
   const [editing, setEditing] = useState(false);
   const [color, setColor] = useState(line.color);
   const [size, setSize] = useState(sizeLabel(line.size) || "מידה אחת");

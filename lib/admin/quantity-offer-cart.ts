@@ -52,8 +52,14 @@ export async function quantityOfferCartResolver() {
       merchandiseId, quantity, configurationKey: JSON.stringify(composition),
       attributes: composition.map(([id, count], index) => {
         const { color, size, sku, optionsLabel } = available.get(id)!;
-        const description = optionsLabel || [colorLabel(color), sizeLabel(size)].filter(Boolean).join(" · ");
-        return { key: `הרכב מארז ${index + 1}`, value: `${count} × ${[description, sku && `מק״ט ${sku}`].filter(Boolean).join(" · ") || id}` };
+        const shownSize = sizeLabel(size);
+        // Shopify joins line properties with "·", so each value uses commas only.
+        const details = optionsLabel ? optionsLabel.split(/\s*·\s*/) : [
+          color && `צבע ${colorLabel(color)}`,
+          shownSize && (shownSize === "מידה אחת" ? shownSize : `מידה ${shownSize}`),
+        ];
+        const description = [...details, sku && `מק״ט ${sku}`].filter(Boolean).join(", ") || id;
+        return { key: `הרכב ${index + 1}`, value: `${count} יח׳ – ${description}` };
       }),
     };
   };

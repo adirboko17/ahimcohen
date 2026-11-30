@@ -51,6 +51,9 @@ test("compact catalog round-trip preserves selections, availability, prices and 
   assert.equal(packed.strings.filter((s) => s === image).length, 1);
   assert.ok(Buffer.byteLength(JSON.stringify(packed)) < Buffer.byteLength(original) * 0.65);
   assert.deepEqual(unpackCatalog(packCatalog({ categories: [], products: [] })), { categories: [], products: [] });
+  const offered = { id: "sale", name: "מבצע", cat: "shoes", sub: "", price: 199, offerPrice: 179.1, checkoutPrice: 179.1, colors: [], sizes: [],
+    choices: [{ id: "gid://shopify/ProductVariant/7", color: "", size: "M", price: 199, available: true, offerPrice: 179.1, checkoutPrice: 179.1 }] };
+  assert.deepEqual(unpackCatalog(JSON.parse(JSON.stringify(packCatalog({ categories: [], products: [offered] })))).products[0], offered);
 });
 
 test("compact catalog shortens store CDN URLs and Shopify IDs and keeps only pack description lines", () => {

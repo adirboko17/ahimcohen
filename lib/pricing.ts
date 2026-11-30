@@ -47,3 +47,22 @@ export function saleBadge(p: Product) {
   if (!p.was) return "";
   return "-" + Math.round((1 - p.price / p.was) * 100) + "%";
 }
+
+export function shownPrice(price: number, was?: number, offerPrice?: number) {
+  const current = offerPrice != null && offerPrice > 0 && offerPrice < price ? offerPrice : price;
+  const strike = current < price ? (was && was > current ? was : price) : was && was > current ? was : undefined;
+  return { price: current, was: strike };
+}
+
+export function variantOffer(price: number, productPrice: number, productOffer?: number, ownOffer?: number) {
+  if (ownOffer != null && ownOffer > 0 && ownOffer < price) return ownOffer;
+  if (productOffer != null && productOffer > 0 && productOffer < productPrice && productPrice > 0 && price > 0) {
+    const scaled = Math.round(price * (productOffer / productPrice) * 100) / 100;
+    if (scaled > 0 && scaled < price) return scaled;
+  }
+  return undefined;
+}
+
+export function checkoutUnit(price: number, productPrice: number, productCheckout?: number, variantCheckout?: number) {
+  return variantOffer(price, productPrice, productCheckout, variantCheckout) ?? price;
+}

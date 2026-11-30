@@ -12,10 +12,13 @@ export const legacyBundleTag = "ahimdiscountbundle";
 const collectionPrefix = "ahim-promotion-eligibility-";
 const collectionHandlePattern = /^ahim-promotion-eligibility-[a-f0-9]{24}$/;
 const metafield = { namespace: "ahim_admin", key: "promotion_eligibility" };
-const collectionFields = `id handle metadata:metafield(namespace:"${metafield.namespace}",key:"${metafield.key}") { jsonValue }`;
+const collectionFields = `id handle title metadata:metafield(namespace:"${metafield.namespace}",key:"${metafield.key}") { jsonValue }`;
 
 type Result = { userErrors: { message: string }[] };
-type Collection = { id: string; handle: string; metadata: { jsonValue: { signature?: string; path?: string } } | null };
+type Collection = {
+  id: string; handle: string; title?: string;
+  metadata: { jsonValue: { signature?: string; path?: string; scope?: string; productId?: string } } | null;
+};
 type Product = { id: string; tags: string[] };
 type ProductPage = { nodes: Product[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
 const productFields = "nodes { id tags } pageInfo { hasNextPage endCursor }";
@@ -139,7 +142,11 @@ export async function ensurePromotionEligibility(target: PromotionTarget, exclud
     }],
     metafields: [{
       ...metafield, type: "json",
-      value: JSON.stringify({ signature, ...(target.scope === "category" && { path: target.path }) }),
+      value: JSON.stringify({
+        signature, scope: target.scope,
+        ...(target.scope === "category" && { path: target.path }),
+        ...(target.scope === "product" && { productId: target.productId }),
+      }),
     }],
   };
   const { collectionCreate } = await adminGraphQL<{ collectionCreate: Result & { collection: Collection | null } }>(

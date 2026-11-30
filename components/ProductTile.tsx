@@ -8,7 +8,7 @@ import Link from "next/link";
 import { phOf, swatchColor, colorLabel, isProductSoldOut, type Product } from "@/lib/catalog";
 import { useCatalog } from "@/lib/catalog-context";
 import { uniqueColors } from "@/lib/colors";
-import { fmt, saleBadge } from "@/lib/pricing";
+import { fmt, saleBadge, shownPrice } from "@/lib/pricing";
 import { fullPhotoProductIds } from "@/lib/product-tile-photos";
 import { useStore } from "@/lib/store";
 import { IconPlus } from "./icons";
@@ -26,7 +26,8 @@ export function ProductTile({ p, imageSrc, selectedColor, selectedSize, priority
   const href = `/p/${p.id}${query ? `?${query}` : ""}`;
   const cols = uniqueColors(p.colors || []);
   const soldOut = isProductSoldOut(p);
-  const promotionDetail = p.deal ? `${p.deal[0]} ב־${fmt(p.deal[1])}` : p.was ? saleBadge(p) : undefined;
+  const shown = shownPrice(p.price, p.was, p.offerPrice);
+  const promotionDetail = p.deal ? `${p.deal[0]} ב־${fmt(p.deal[1])}` : shown.was ? saleBadge({ ...p, price: shown.price, was: shown.was }) : undefined;
   return (
     <article className="pt">
       <div className="pt-actions">
@@ -54,8 +55,8 @@ export function ProductTile({ p, imageSrc, selectedColor, selectedSize, priority
           <Link href={href}>{p.name}</Link>
         </h3>
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-          <span className="price">{fmt(p.price)}</span>
-          {p.was ? <s className="was">{fmt(p.was)}</s> : null}
+          <span className="price">{fmt(shown.price)}</span>
+          {shown.was ? <s className="was">{fmt(shown.was)}</s> : null}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 14 }}>
           <div className="swatches">

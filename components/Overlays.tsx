@@ -11,7 +11,7 @@ import { usePathname } from "next/navigation";
 import { FREE_SHIPPING, phOf, swatchColor, colorLabel } from "@/lib/catalog";
 import { useCatalog, useCompleteCatalog } from "@/lib/catalog-context";
 import { categoryProductImage } from "@/lib/category-filters";
-import { fmt } from "@/lib/pricing";
+import { fmt, shownPrice } from "@/lib/pricing";
 import { searchCatalogProducts } from "@/lib/product-search";
 import { productSizeOptions, sizeLabel } from "@/lib/sizes";
 import { useScrollLock, useStore } from "@/lib/store";
@@ -240,7 +240,7 @@ function QuickSheet() {
           <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
             <ProductBrand name={p.brand} inline />
             <span style={{ fontSize: 16, fontWeight: 700 }}>{p.name}</span>
-            <span style={{ fontSize: 17, fontWeight: 800 }}>{fmt(p.price)}</span>
+            <span style={{ fontSize: 17, fontWeight: 800 }}>{fmt(shownPrice(p.price, p.was, p.offerPrice).price)}</span>
             {p.promotion && <PromotionBadge kind={p.promotion} detail={p.deal ? `${p.deal[0]} ב־${fmt(p.deal[1])}` : undefined} />}
           </div>
         </div>
@@ -378,7 +378,7 @@ function SearchModal({ closing, onExited }: { closing: boolean; onExited: () => 
                       {(sku || x.sku) && " · " + (sku || x.sku)}
                     </span>
                   </div>
-                  <span className="search-hit-price">{fmt(x.price)}</span>
+                  <span className="search-hit-price">{fmt(shownPrice(x.price, x.was, x.offerPrice).price)}</span>
                 </Link>
               ))}
               {results.length === 0 && <div className="search-empty"><span className="search-empty-icon"><IconSearch size={28} /></span><strong>לא מצאנו התאמה הפעם</strong><p>נסו שם מוצר אחר, מק״ט או תקן כמו S3.</p></div>}

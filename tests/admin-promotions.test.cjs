@@ -32,6 +32,32 @@ function promotionFixture() {
   let categoryProducts = [productId];
   let savedDiscount;
   const eligibilityId = "gid://shopify/Collection/99";
+  const toReadDiscount = input => {
+    const gets = input.customerGets;
+    const items = gets.items.all ? { __typename: "AllDiscountItems", allItems: true }
+      : gets.items.products ? {
+        __typename: "DiscountProducts",
+        products: { nodes: gets.items.products.productsToAdd.map(id => ({ id })), pageInfo: { hasNextPage: false } },
+      } : {
+        __typename: "DiscountCollections",
+        collections: {
+          nodes: gets.items.collections.add.map(id => {
+            const match = [...collections.values()].find(collection => collection.id === id);
+            return { id, handle: match?.handle ?? "storefront-collection" };
+          }),
+          pageInfo: { hasNextPage: false },
+        },
+      };
+    const value = gets.value.percentage != null
+      ? { __typename: "DiscountPercentage", percentage: gets.value.percentage }
+      : { __typename: "DiscountAmount", amount: { amount: gets.value.discountAmount.amount }, appliesOnEachItem: true };
+    return {
+      __typename: input.code ? "DiscountCodeBasic" : "DiscountAutomaticBasic",
+      title: input.title, status: input.status ?? "ACTIVE", tags: input.tags,
+      ...(input.code ? { codes: { nodes: [{ code: input.code }] } } : {}),
+      customerGets: { value, items },
+    };
+  };
   const adminGraphQL = async (query, variables) => {
     const productPage = ids => ({ nodes: ids.map(id => ({ id, tags: [...productTags.get(id)] })), pageInfo: { hasNextPage: false } });
     if (query.includes("query AdminPromotions")) {
@@ -39,7 +65,9 @@ function promotionFixture() {
         ? [{ id: "gid://shopify/DiscountAutomaticNode/1", discount: savedDiscount }] : [];
       return { discountNodes: { nodes, pageInfo: { hasNextPage: false } } };
     }
-    if (query.includes("query FindAdminPromotion")) return { discountNode: { id: variables.id, discount: savedDiscount } };
+    if (query.includes("query FindAdminPromotion")) {
+      return { discountNode: savedDiscount ? { id: variables.id, discount: toReadDiscount(savedDiscount) } : null };
+    }
     if (query.includes("query PromotionEligibility")) return { collectionByIdentifier: collections.get(variables.identifier.handle) ?? null };
     if (query.includes("query PromotionCategoryProducts")) return { collection: { products: productPage(categoryProducts) } };
     if (query.includes("query TaggedPromotionProducts")) {
@@ -55,9 +83,17 @@ function promotionFixture() {
     }
     if (query.includes("mutation CreatePromotionEligibility")) {
       const input = variables.collection;
-      const collection = { id: eligibilityId, handle: input.handle, metadata: { jsonValue: JSON.parse(input.metafields[0].value) }, input };
+      const collection = { id: eligibilityId, handle: input.handle, title: input.title, metadata: { jsonValue: JSON.parse(input.metafields[0].value) }, input };
       collections.set(input.handle, collection);
       return { collectionCreate: { collection, userErrors: [] } };
+    }
+    if (query.includes("mutation UpdateAdminPromotion")) {
+      mutations.push({ query, input: variables.discount, id: variables.id });
+      return { result: { saved: { id: variables.id }, userErrors: [] } };
+    }
+    if (query.includes("mutation DeleteAdminPromotion")) {
+      mutations.push({ query, id: variables.id });
+      return { result: { deleted: variables.id, userErrors: [] } };
     }
     assert.match(query, /mutation CreateAdminPromotion/);
     if (query.includes("discountAutomaticBasicCreate")) assert.ok(variables.discount.tags.length <= 5);
@@ -77,7 +113,10 @@ function promotionFixture() {
     "@/lib/shopify/load-catalog": { loadShopCatalog: async () => ({
       products: [{ id: "shirt", name: "Shirt", shopifyProductId: productId }, { id: "box", shopifyProductId: otherProduct }],
     }) },
-    "./storage": { readAdminStore: async () => ({ bundles: [{ active: true, bundleProductId: "box" }] }) },
+    "./storage": {
+      readAdminStore: async () => ({ bundles: [{ active: true, bundleProductId: "box" }], priceOffers: [] }),
+      changeAdminStore: async (change) => { await change({ priceOffers: [] }); },
+    },
     "@/lib/suppliers/storefront-collections": { supplierStorefrontCollections: async () => [
       { id: parentCollection, paths: [{ parentId: "pro", parent: "Clothing", sub: "" }] },
       { id: subCollection, paths: [{ parentId: "pro", parent: "Clothing", sub: "Shirts" }] },
@@ -175,6 +214,75 @@ test("product-only eligibility follows that product and reuses its collection fo
   assert.ok(productTags.get(productId).has(scopedTag));
   assert.ok(!productTags.get(otherProduct).has(scopedTag));
   assert.equal(mutations.length, 2);
+});
+
+test("editing a coupon keeps its type, retargets items and can delete it", async () => {
+  const { module, mutations, base, eligibilityId } = promotionFixture();
+  const id = "gid://shopify/DiscountCodeNode/1";
+  await module.createPromotion(form({ ...base, method: "code", code: "shirt-15", scope: "product", productId: "shirt" }));
+  const draft = await module.readPromotionDraft(id);
+  assert.equal(draft.method, "code");
+  assert.equal(draft.code, "SHIRT-15");
+  assert.equal(draft.amount, "15");
+  assert.equal(draft.scope, "product");
+  assert.equal(draft.productId, "shirt");
+
+  await module.updatePromotion(form({ ...base, id, title: "Renamed", method: "code", code: "SHIRT-15", scope: "product", productId: "shirt" }));
+  assert.equal(mutations.at(-1).input.title, "Renamed");
+  assert.equal(mutations.at(-1).input.customerGets.items, undefined);
+  assert.equal(mutations.at(-1).input.startsAt, undefined);
+
+  await module.updatePromotion(form({ ...base, id, method: "code", code: "fall-20", amount: "20", scope: "all" }));
+  const updated = mutations.at(-1);
+  assert.match(updated.query, /discountCodeBasicUpdate/);
+  assert.equal(updated.id, id);
+  assert.equal(updated.input.code, "FALL-20");
+  assert.equal(updated.input.customerGets.value.percentage, 0.2);
+  assert.deepEqual(updated.input.customerGets.items, { all: true });
+
+  await module.updatePromotion(form({ ...base, id, method: "code", code: "SHIRT-15", scope: "product", productId: "shirt", excludeSale: "on" }));
+  const restricted = mutations.at(-1);
+  assert.deepEqual(restricted.input.customerGets.items, {
+    collections: { add: [eligibilityId] }, products: { productsToRemove: [productId] },
+  });
+  assert.ok(Date.parse(restricted.input.startsAt) > Date.now());
+  assert.ok(restricted.input.tags.includes("ahim-exclude-sale-prices"));
+
+  await assert.rejects(module.updatePromotion(form({ ...base, id, method: "automatic", scope: "all" })),
+    { constructor: module.InvalidPromotion });
+  await module.deletePromotion(id);
+  assert.match(mutations.at(-1).query, /discountCodeDelete/);
+  assert.equal(mutations.at(-1).id, id);
+});
+
+test("a saved coupon reopens from its eligibility collection and an automatic discount can be deleted", async () => {
+  const { module, mutations, base, collections } = promotionFixture();
+  const id = "gid://shopify/DiscountCodeNode/1";
+  await module.createPromotion(form({ ...base, method: "code", code: "SHIRT", scope: "product", productId: "shirt", excludeSale: "on" }));
+  assert.equal((await module.readPromotionDraft(id)).productId, "shirt");
+  const [collection] = collections.values();
+  delete collection.metadata.jsonValue.scope;
+  delete collection.metadata.jsonValue.productId;
+  const legacy = await module.readPromotionDraft(id);
+  assert.equal(legacy.scope, "product");
+  assert.equal(legacy.productId, "shirt");
+  assert.equal(legacy.excludeSale, true);
+
+  await module.updatePromotion(form({ ...base, id, method: "code", code: "SHIRT", scope: "all" }));
+  const cleared = mutations.at(-1);
+  assert.deepEqual(cleared.input.customerGets.items, { all: true });
+  assert.equal(cleared.input.startsAt, undefined);
+  assert.equal(cleared.input.tags.some(tag => tag === "ahim-exclude-sale-prices" || tag.startsWith("ahim-promotion-eligibility-")), false);
+
+  await module.createPromotion(form({ ...base, method: "automatic", scope: "category", category: '["pro","Shirts"]' }));
+  const automatic = await module.readPromotionDraft(id);
+  assert.equal(automatic.method, "automatic");
+  assert.equal(automatic.code, "");
+  assert.equal(automatic.scope, "category");
+  assert.equal(automatic.category, '["pro","Shirts"]');
+  await module.deletePromotion(id);
+  assert.match(mutations.at(-1).query, /discountAutomaticDelete/);
+  assert.equal(mutations.at(-1).id, "gid://shopify/DiscountAutomaticNode/1");
 });
 
 test("editing prices preserves variant identities and updates only the selected SKU", async () => {

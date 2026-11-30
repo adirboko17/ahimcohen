@@ -93,6 +93,38 @@ export type PublishedReview = Pick<AdminReview, "id" | "author" | "rating" | "te
 export type AdminRedirect = { id: string; slug: string; destination: string };
 export type AdminSale = { id: string; title: string; productId: string; variantId: string; quantity: number; code: string; url: string };
 
+export type PriceOffer = {
+  id: string;
+  active: boolean;
+  unit: "percent" | "fixed";
+  amount: number;
+  scope: "all" | "product" | "category";
+  productId: string;
+  category: string;
+  excludeBundles: boolean;
+  excludeSale: boolean;
+  showPrice: boolean;
+  automatic?: boolean;
+  label: string;
+};
+
+export type SaleCampaignVariant = {
+  productId: string; variantId: string; price: string; compareAt: string | null;
+  writtenPrice: string; writtenCompare: string; previousWritten?: string;
+};
+export type SaleCampaign = {
+  id: string;
+  requestId: string;
+  title: string;
+  unit: "percent" | "fixed";
+  amount: number;
+  scope: "all" | "product" | "category";
+  productId: string;
+  category: string;
+  label: string;
+  variants: SaleCampaignVariant[];
+};
+
 export type AdminStore = {
   businessQuoteProductIds?: string[];
   colorMappings?: import("../color-families").ColorMappings;
@@ -108,6 +140,8 @@ export type AdminStore = {
   offers: AdminOffer[];
   hiddenQuantityOffers: string[];
   labels: AdminLabel[];
+  priceOffers?: PriceOffer[];
+  saleCampaigns?: SaleCampaign[];
   reviews: AdminReview[];
   links: AdminRedirect[];
   sales: AdminSale[];

@@ -5,7 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { startLoopAutoplay } from "@/lib/brand-carousel-autoplay";
 import type { Product } from "@/lib/catalog";
 import { latestArrivals } from "@/lib/home-sections";
-import { fmt } from "@/lib/pricing";
+import { fmt, shownPrice } from "@/lib/pricing";
 import { ProductImage } from "./ProductImage";
 import { PromotionBadge } from "./PromotionBadge";
 
@@ -59,7 +59,7 @@ export function NewArrivalsStrip({ products }: { products: Product[] }) {
                     <ProductImage src={image} alt="" sizes="48px" maxWidth={160} width={48} height={48} />
                     <span className="new-arrivals-product">
                       <span className="new-arrivals-name" dir="auto">{product.name}</span>
-                      <span className="new-arrivals-price-row"><bdi className="new-arrivals-price">{fmt(product.price)}</bdi>
+                      <span className="new-arrivals-price-row"><bdi className="new-arrivals-price">{fmt(shownPrice(product.price, product.was, product.offerPrice).price)}</bdi>
                         {product.promotion && <PromotionBadge kind={product.promotion} />}
                       </span>
                     </span>

@@ -22,7 +22,7 @@ function BudgetGrid({ items }: { items: BudgetItem[] }) {
         const differentPrice = choice && choice.price !== product.price;
         const varies = product.choices?.some((variant) => variant.available && variant.price !== choice?.price);
         return <ProductTile key={product.id}
-          p={differentPrice ? { ...product, price: choice.price, was: undefined } : product}
+          p={differentPrice ? { ...product, price: choice.price, was: undefined, offerPrice: choice.offerPrice } : product}
           imageSrc={choice?.image} selectedColor={choice?.color} selectedSize={varies ? choice?.size : undefined}
         />;
       })}

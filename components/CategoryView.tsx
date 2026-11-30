@@ -11,7 +11,7 @@ import { categoryBatchLimit } from "@/lib/category-sorting";
 import { categoryColorLabel, categoryColorMatcher, categoryColorOptions, categoryColorValue, colorFamilyFilter, emptyColorMappings } from "@/lib/color-families";
 import { matchesSizeFilter, uniqueSizes } from "@/lib/sizes";
 import { useCategoryHistory, type CategoryFilters as Filters } from "@/lib/category-history";
-import { fmt } from "@/lib/pricing";
+import { fmt, shownPrice } from "@/lib/pricing";
 import { useScrollLock } from "@/lib/store";
 import { IconFilter, IconPencil } from "./icons";
 import { CategoryScroller } from "./CategoryScroller";
@@ -61,7 +61,7 @@ function CategoryResults({ catId, categoryFallback, brand, sub, sorting }: Listi
     std: savedFilters.std.filter((standard) => base.some((p) => p.std?.includes(standard))),
     brands: brand ? [] : uniqueBrandNames(savedFilters.brands).filter((name) => base.some((p) => canonicalBrandName(p.brand) === name)),
   }), [savedFilters, base, brand, colorMappings]);
-  const prices = base.map((p) => p.price);
+  const prices = base.map((p) => shownPrice(p.price, p.was, p.offerPrice).price);
   const pMin = prices.length ? Math.min(...prices) : 0;
   const pTop = prices.length ? Math.max(...prices) : 100;
   const pMax = f.max ?? pTop;
@@ -74,15 +74,15 @@ function CategoryResults({ catId, categoryFallback, brand, sub, sorting }: Listi
     (p) =>
       (!f.std.length || f.std.every((t) => (p.std || []).includes(t))) &&
       (!f.brands.length || f.brands.includes(canonicalBrandName(p.brand) ?? "")) &&
-      p.price <= pMax
+      shownPrice(p.price, p.was, p.offerPrice).price <= pMax
   );
   const variants = categoryVariantFilters(eligible, f, colorMappings);
   // Keep selected choices removable even if another filter rules them out.
   const sizeOpts = uniqueSizes([...variants.sizes, ...f.sizes]);
   const colorOpts = categoryColorOptions([...variants.colors, ...f.colors], colorMappings);
   let list = variants.products;
-  if (sort === "asc") list = list.slice().sort((a, b) => a.price - b.price);
-  if (sort === "desc") list = list.slice().sort((a, b) => b.price - a.price);
+  if (sort === "asc") list = list.slice().sort((a, b) => shownPrice(a.price, a.was, a.offerPrice).price - shownPrice(b.price, b.was, b.offerPrice).price);
+  if (sort === "desc") list = list.slice().sort((a, b) => shownPrice(b.price, b.was, b.offerPrice).price - shownPrice(a.price, a.was, a.offerPrice).price);
 
   const fCount = f.std.length + f.colors.length + f.sizes.length + f.brands.length + (f.max != null && f.max < pTop ? 1 : 0);
   const toggle = (field: "std" | "colors" | "sizes" | "brands", val: string) => {

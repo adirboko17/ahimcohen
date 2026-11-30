@@ -3,7 +3,7 @@ import type { Category, Product, VariantChoice } from "./catalog";
 type Snapshot = { categories: Category[]; products: Product[] };
 type WireId = string | number;
 type WireChoice = [id: WireId, color: number, size: number, price: number, available: boolean, image: number | null, sku: string | null,
-  optionsLabel?: number | null, sourceVariantId?: WireId];
+  optionsLabel?: number | null, sourceVariantId?: WireId | null, offerPrice?: number | null, checkoutPrice?: number | null];
 type WireProduct = Omit<Product, "imgs" | "choices" | "colorGalleries" | "shopifyProductId"> & {
   imgs?: number[]; choices?: WireChoice[]; colorGalleries?: Record<string, number[]>; shopifyProductId?: WireId;
 };
@@ -53,6 +53,12 @@ export function packCatalog(catalog: Snapshot): CatalogWire {
             choice.image === undefined ? null : intern(choice.image), choice.sku ?? null];
           if (choice.optionsLabel || choice.sourceVariantId) encoded[7] = choice.optionsLabel ? intern(choice.optionsLabel) : null;
           if (choice.sourceVariantId) encoded[8] = packId(choice.sourceVariantId, variantGid);
+          if (choice.offerPrice != null || choice.checkoutPrice != null) {
+            encoded[7] ??= null;
+            encoded[8] ??= null;
+            if (choice.offerPrice != null) encoded[9] = choice.offerPrice;
+            if (choice.checkoutPrice != null) encoded[10] = choice.checkoutPrice;
+          }
           return encoded;
         }) }),
       };
@@ -69,12 +75,14 @@ export function unpackCatalog(catalog: CatalogWire): Snapshot {
       ...(shopifyProductId === undefined ? {} : { shopifyProductId: unpackId(shopifyProductId, productGid) }),
       ...(imgs === undefined ? {} : { imgs: imgs.map((index) => strings[index]) }),
       ...(colorGalleries === undefined ? {} : { colorGalleries: Object.fromEntries(Object.entries(colorGalleries).map(([color, urls]) => [color, urls.map((index) => strings[index])])) }),
-      ...(choices === undefined ? {} : { choices: choices.map(([id, color, size, price, available, image, sku, optionsLabel, sourceVariantId]): VariantChoice => ({
+      ...(choices === undefined ? {} : { choices: choices.map(([id, color, size, price, available, image, sku, optionsLabel, sourceVariantId, offerPrice, checkoutPrice]): VariantChoice => ({
         id: unpackId(id, variantGid), color: strings[color], size: strings[size], price, available,
         ...(image === null ? {} : { image: strings[image] }),
         ...(sku === null ? {} : { sku }),
         ...(optionsLabel == null ? {} : { optionsLabel: strings[optionsLabel] }),
-        ...(sourceVariantId === undefined ? {} : { sourceVariantId: unpackId(sourceVariantId, variantGid) }),
+        ...(sourceVariantId == null ? {} : { sourceVariantId: unpackId(sourceVariantId, variantGid) }),
+        ...(typeof offerPrice === "number" ? { offerPrice } : {}),
+        ...(typeof checkoutPrice === "number" ? { checkoutPrice } : {}),
       })) }),
     })),
   };

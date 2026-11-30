@@ -12,7 +12,7 @@ import { useCartQuote } from "./use-cart-quote";
 import { useCheckoutReturn } from "./use-checkout-return";
 import { useCustomerAuth, type CustomerAuthConfig } from "./use-customer-auth";
 import { lockPageScroll } from "./page-scroll-lock";
-import { cartMath } from "./pricing";
+import { cartMath, checkoutUnit } from "./pricing";
 import type { AddItem, CartLine } from "./types";
 
 type Sheet = null | "quick";
@@ -62,7 +62,17 @@ export function StoreProvider({ children, customerAuth }: { children: React.Reac
   catalogRef.current = catalog;
   const [cart, setCart] = useState<CartLine[]>([]);
   const cartQuote = useCartQuote(cart, true);
-  const pricing = useMemo(() => ({ ...cartMath(cart), ...cartQuote.quote }), [cart, cartQuote.quote]);
+  const pricedCart = useMemo(() => cart.map(line => {
+    const product = catalog.product(line.pid);
+    if (!product) return line;
+    const variant = line.variantId
+      ? product.choices?.find(choice => choice.id === line.variantId)
+      : product.choices?.find(choice => choice.color === line.color && choice.size === line.size);
+    const price = variant?.price ?? line.unitPrice ?? product.price;
+    const unit = checkoutUnit(price, product.price, product.checkoutPrice, variant?.checkoutPrice);
+    return unit === line.unitPrice ? line : { ...line, unitPrice: unit };
+  }), [cart, catalog]);
+  const pricing = useMemo(() => ({ ...cartMath(pricedCart), ...cartQuote.quote }), [pricedCart, cartQuote.quote]);
   const [cartOpen, setCartOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuCat, setMenuCat] = useState<string | null>(null);
@@ -194,7 +204,7 @@ export function StoreProvider({ children, customerAuth }: { children: React.Reac
           const key = packUnits ? JSON.stringify([pid, variant?.id, packUnits]) : `${pid}|${color}|${size}`;
           const i = next.findIndex((l) => l.key === key);
           if (i >= 0) next[i] = { ...next[i], qty: next[i].qty + qty };
-          else next.push({ key, pid, color, size, qty, instanceId: crypto.randomUUID(), variantId: variant?.id, unitPrice: variant?.price ?? p.price, ...(packUnits && { packUnits }) });
+          else next.push({ key, pid, color, size, qty, instanceId: crypto.randomUUID(), variantId: variant?.id, unitPrice: checkoutUnit(variant?.price ?? p.price, p.price, p.checkoutPrice, variant?.checkoutPrice), ...(packUnits && { packUnits }) });
         });
         return next;
       });

@@ -11,7 +11,7 @@ import { useCatalog } from "@/lib/catalog-context";
 import { uniqueColors } from "@/lib/colors";
 import { offerCartQuantity, quantityOffer } from "@/lib/quantity-offers";
 import { useCartQuote } from "@/lib/use-cart-quote";
-import { fmt, priceFor, saleBadge } from "@/lib/pricing";
+import { fmt, priceFor, saleBadge, shownPrice, variantOffer } from "@/lib/pricing";
 import { accessoryColor, productRecommendations, setCartId, type ProductSet } from "@/lib/product-sets";
 import { productColorIndex, productGalleryImages } from "@/lib/product-selection";
 import { productSizeOptions, sizeLabel } from "@/lib/sizes";
@@ -127,6 +127,7 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
   const inCart = cart.filter((l) => l.pid === p.id).reduce((a, l) => a + l.qty, 0);
   const deal: [number, number] | undefined = baseOffer?.kind === "quantity" ? [baseOffer.quantity, baseOffer.total] : base.deal;
   const unitPrice = variant?.price ?? p.price;
+  const displayPrice = shownPrice(unitPrice, p.was, variantOffer(unitPrice, p.price, p.offerPrice, variant?.offerPrice));
   const baseUnitPrice = packProduct
     ? (base.choices?.find((choice) => choice.color === base.colors[color] && choice.size === selectedOption?.value)?.price ?? base.price)
     : unitPrice;
@@ -139,10 +140,11 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
   const galleryOffer = packProduct ? managed : selectedPack ?? options[0];
   const galleryDeal: [number, number] | undefined = galleryOffer && [galleryOffer.quantity, galleryOffer.total];
   const packs = [...options, ...bundles.filter((bundle) => bundle.productId || bundle.cartProductId)].sort((a, b) => a.quantity - b.quantity);
-  packs.unshift({ id: "single", name: "יחידה אחת", quantity: 1, total: baseUnitPrice });
+  packs.unshift({ id: "single", name: "יחידה אחת", quantity: 1, total: packProduct ? baseUnitPrice : displayPrice.price });
   const line = quoteState.quote?.total ?? selectedPack?.total ?? (qty === 1 || offer?.kind === "pack" ? qty * unitPrice : priceFor(p, qty));
+  const visibleLine = quoteState.quote?.total ?? selectedPack?.total ?? (qty === 1 || offer?.kind === "pack" ? qty * displayPrice.price : priceFor({ ...p, price: displayPrice.price }, qty));
   const unitPrompt = selectByVariant ? "בחרו וריאציה לכל יחידה" : "בחרו מידה לכל יחידה";
-  const lineLabel = separateUnits && !selectionReady ? unitPrompt : quoteState.pending ? "מחשב מחיר…" : quoteState.error ? "המחיר יתעדכן בסל" : fmt(line);
+  const lineLabel = separateUnits && !selectionReady ? unitPrompt : quoteState.pending ? "מחשב מחיר…" : quoteState.error ? "המחיר יתעדכן בסל" : fmt(visibleLine);
   const quotedQuantity = mixedPack && qty === 1 ? "מארז אחד" : `${qty} ${mixedPack || offer?.kind === "pack" ? "מארזים" : "יחידות"}`;
   const feedback = quoteState.pending ? "מעדכנים את המחיר…" : quoteState.error ? quoteState.error
     : quoteState.quote ? `${quotedQuantity} ב־${fmt(line)}${quoteState.quote.savings > 0 ? ` · חסכתם ${fmt(quoteState.quote.savings)}` : ""}`
@@ -225,7 +227,7 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
     const chosen = multi ? bSize[pid] || "" : options[0]?.label || "";
     const option = options.find((entry) => entry.label === chosen && entry.available);
     const choice = isMain ? variant : item.choices?.find(v => v.available && v.color === displayColor && v.size === option?.value);
-    const pr = isMain ? line : choice?.price ?? priceFor(item, q);
+    const pr = isMain ? visibleLine : choice?.price ?? priceFor(item, q);
     if (on) {
       bTotal += pr;
       bRegular += q * (isMain ? unitPrice : choice?.price ?? item.price);
@@ -269,7 +271,7 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
               </button>
             ))}
           </DesktopThumbnails>
-          <GalleryFrame slide={current} name={p.name} deal={galleryDeal} was={p.was} price={p.price} />
+          <GalleryFrame slide={current} name={p.name} deal={galleryDeal} was={displayPrice.was} price={displayPrice.price} />
         </div>
         <div className="mob-block" style={{ position: "relative" }}>
           <div
@@ -336,8 +338,8 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
             {base.promotion && <PromotionBadge kind={base.promotion} />}
             <ProductReviewsLink summary={ratings} interaction={reviewInteraction} onReviewInteraction={setReviewInteraction} />
             <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 28, fontWeight: 800 }} aria-live="polite">{selectedPack || mixedPack || managed?.quantityOffer ? fmt(line) : offer || hasPackages ? lineLabel : fmt(unitPrice)}</span>
-              {offer || hasPackages ? quoteState.quote && quoteState.quote.savings > 0 && <s style={{ fontSize: 18, color: "var(--faint)" }}>{fmt(quoteState.quote.regular)}</s> : p.was && <s style={{ fontSize: 18, color: "var(--faint)" }}>{fmt(p.was)}</s>}
+              <span style={{ fontSize: 28, fontWeight: 800 }} aria-live="polite">{selectedPack || mixedPack || managed?.quantityOffer ? fmt(visibleLine) : offer || hasPackages ? lineLabel : fmt(displayPrice.price)}</span>
+              {offer || hasPackages ? quoteState.quote && quoteState.quote.savings > 0 && <s style={{ fontSize: 18, color: "var(--faint)" }}>{fmt(quoteState.quote.regular)}</s> : displayPrice.was && <s style={{ fontSize: 18, color: "var(--faint)" }}>{fmt(displayPrice.was)}</s>}
             </div>
             {offer && <span className="muted" style={{ fontSize: 14 }}>מחיר כולל {offer.kind === "pack" && qty === 1 ? "למארז אחד" : `ל־${qty} ${offer.kind === "pack" ? "מארזים" : "יחידות"}`}{quoteState.quote || offer.kind === "pack" ? ` · ${fmt(line / (qty * (offer.kind === "pack" ? offer.quantity : 1)))} ${offer.unitLabel}` : ""}</span>}
             {!offer && selectedPack && <span className="muted" style={{ fontSize: 14 }}>מחיר כולל ל־{qty} יחידות</span>}

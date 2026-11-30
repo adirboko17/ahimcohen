@@ -4,7 +4,8 @@ import { adminGraphQL } from "@/lib/shopify/admin-bundles";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
 import { supplierStorefrontCollections } from "@/lib/suppliers/storefront-collections";
 import { ensurePromotionEligibility, findPromotionEligibility, legacyBundleTag, syncPromotionCategory, updatePromotionTags, type PromotionTarget } from "./promotion-eligibility";
-import { readAdminStore } from "./storage";
+import type { PriceOffer } from "./models";
+import { changeAdminStore, readAdminStore } from "./storage";
 
 const tag = "ahim-admin-promotion";
 const namespace = "$app:ahim-promotions";
@@ -24,21 +25,53 @@ function excludesSale(tags: string[]) {
   return tags.includes(excludeSaleTag) || tags.includes(excludeBundlesAndSaleTag);
 }
 
+type DiscountValue = { __typename?: string; percentage?: number; amount?: { amount: string }; appliesOnEachItem?: boolean };
+type DiscountItems = {
+  __typename?: string; allItems?: boolean;
+  products?: { nodes: { id: string }[]; pageInfo?: { hasNextPage: boolean } };
+  collections?: { nodes: { id: string; handle: string }[]; pageInfo?: { hasNextPage: boolean } };
+};
 type Discount = {
   __typename: string; title: string; status: string; tags: string[]; summary?: string;
   codes?: { nodes: { code: string }[] };
+  customerGets?: { value: DiscountValue; items: DiscountItems };
 };
 type DiscountNode = { id: string; discount: Discount; metafield?: { jsonValue: unknown } | null };
 type Result = { userErrors: { field: string[] | null; message: string }[] };
-const discountFields = `id
+type ItemSelection = { all: boolean; products: string[]; collections: { id: string; handle: string }[] };
+export type PromotionDraft = {
+  id: string; title: string; method: "code" | "automatic"; code: string; unit: "percent" | "fixed"; amount: string;
+  scope: "all" | "product" | "category"; productId: string; category: string;
+  excludeBundles: boolean; excludeSale: boolean; ended: boolean; showPrice: boolean; label: string;
+};
+const eligibilityHandle = /^ahim-promotion-eligibility-[a-f0-9]{24}$/;
+const submissionTag = /^ahim-promotion-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function discountSelection(details: boolean) {
+  const gets = details ? `
+    customerGets {
+      value {
+        __typename
+        ... on DiscountPercentage { percentage }
+        ... on DiscountAmount { amount { amount } appliesOnEachItem }
+      }
+      items {
+        __typename
+        ... on AllDiscountItems { allItems }
+        ... on DiscountProducts { products(first: 50) { nodes { id } pageInfo { hasNextPage } } }
+        ... on DiscountCollections { collections(first: 50) { nodes { id handle } pageInfo { hasNextPage } } }
+      }
+    }` : "";
+  return `id
   metafield(namespace: "${namespace}", key: "${key}") { jsonValue }
   discount {
     __typename
-    ... on DiscountCodeBasic { title status tags summary codes(first: 1) { nodes { code } } }
-    ... on DiscountAutomaticBasic { title status tags summary }
+    ... on DiscountCodeBasic { title status tags summary codes(first: 1) { nodes { code } } ${gets} }
+    ... on DiscountAutomaticBasic { title status tags summary ${gets} }
     ... on DiscountCodeApp { title status tags codes(first: 1) { nodes { code } } }
     ... on DiscountAutomaticApp { title status tags }
   }`;
+}
 
 export const promotionCategories = cache(async () => {
   const collections = await supplierStorefrontCollections();
@@ -61,6 +94,10 @@ function field(form: FormData, key: string, limit: number) {
   const value = form.get(key);
   if (typeof value !== "string" || value.length > limit) throw new InvalidPromotion("בדקו את הפרטים שהוזנו.");
   return value.trim();
+}
+
+export async function promotionTarget(form: FormData) {
+  return readTarget(form);
 }
 
 async function readTarget(form: FormData): Promise<PromotionTarget> {
@@ -93,7 +130,7 @@ async function readDiscounts(query: string, first: number, after: string | null 
     discountNodes: { nodes: DiscountNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
   }>(`query AdminPromotions($query: String!, $first: Int!, $after: String) {
     discountNodes(first: $first, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {
-      nodes { ${discountFields} }
+      nodes { ${discountSelection(false)} }
       pageInfo { hasNextPage endCursor }
     }
   }`, { query, first, after });
@@ -140,53 +177,66 @@ export async function saleExclusionCollections() {
   return ids;
 }
 
-export async function createPromotion(form: FormData) {
-  const submission = field(form, "requestId", 36);
-  if (!requestId.test(submission)) throw new InvalidPromotion("רעננו את הטופס ונסו שוב.");
+function readPromotionForm(form: FormData) {
   const title = field(form, "title", 100);
   if (!title) throw new InvalidPromotion("הזינו שם למבצע.");
-  const method = form.get("method");
-  if (method !== "code" && method !== "automatic") throw new InvalidPromotion("בחרו את סוג המבצע.");
+  const method = form.get("method") === "automatic" ? "automatic" as const : form.get("method") === "code" ? "code" as const : "";
+  if (!method) throw new InvalidPromotion("בחרו את סוג המבצע.");
   const code = method === "code" ? field(form, "code", 50).toUpperCase() : undefined;
   if (code !== undefined && !/^[A-Z0-9_-]{2,50}$/.test(code)) {
     throw new InvalidPromotion("הזינו קוד בן 2–50 אותיות באנגלית, ספרות, מקף או קו תחתון.");
   }
-  const unit = form.get("unit");
+  const unit = form.get("unit") === "fixed" ? "fixed" as const : form.get("unit") === "percent" ? "percent" as const : "";
   const input = field(form, "amount", 11);
   const amount = Number(input);
-  if ((unit !== "percent" && unit !== "fixed") || !/^\d{1,8}(?:\.\d{1,2})?$/.test(input)
-    || amount <= 0 || (unit === "percent" && amount > 100)) {
+  if (!unit || !/^\d{1,8}(?:\.\d{1,2})?$/.test(input) || amount <= 0 || (unit === "percent" && amount > 100)) {
     throw new InvalidPromotion("הזינו סכום חיובי או אחוז הנחה בין 0.01 ל־100.");
   }
   const excludeBundles = form.get("excludeBundles") === "on";
   const excludeSale = form.get("excludeSale") === "on";
-  const restricted = excludeBundles || excludeSale;
-  const submissionTag = `ahim-promotion-${submission}`;
-  const previous = await readDiscounts(`tag:${submissionTag}`, 1);
-  if (previous.nodes.some(node => node.discount.tags?.includes(submissionTag))) return;
+  return { title, method, code, unit, amount, excludeBundles, excludeSale };
+}
+
+function discountTags(base: string[], eligibility: { handle: string } | null, target: PromotionTarget, excludeBundles: boolean, excludeSale: boolean) {
+  const tags = [...base];
+  if (!eligibility) return tags;
+  // Shopify allows up to five tags on an automatic discount.
+  const exclusionTag = excludeBundles && excludeSale ? excludeBundlesAndSaleTag
+    : excludeBundles ? excludeBundlesTag : excludeSaleTag;
+  tags.push(eligibility.handle, exclusionTag);
+  if (target.scope === "category") tags.push(categoryScopeTag);
+  return tags;
+}
+
+function discountValue(unit: "percent" | "fixed", amount: number) {
+  return unit === "percent" ? { percentage: amount / 100 } : { discountAmount: { amount: amount.toFixed(2), appliesOnEachItem: true } };
+}
+
+export async function createPromotion(form: FormData) {
+  const submission = field(form, "requestId", 36);
+  if (!requestId.test(submission)) throw new InvalidPromotion("רעננו את הטופס ונסו שוב.");
+  const offer = readPromotionForm(form);
+  const savedTag = `ahim-promotion-${submission}`;
+  const previous = await readDiscounts(`tag:${savedTag}`, 1);
+  if (previous.nodes.some(node => node.discount.tags?.includes(savedTag))) return;
 
   const target = await readTarget(form);
-  const tags = [tag, submissionTag];
-  const eligibility = restricted ? await prepareEligibility(target, excludeBundles, excludeSale) : null;
-  if (eligibility) {
-    // Shopify allows up to five tags on an automatic discount.
-    const exclusionTag = excludeBundles && excludeSale ? excludeBundlesAndSaleTag
-      : excludeBundles ? excludeBundlesTag : excludeSaleTag;
-    tags.push(eligibility.handle, exclusionTag);
-    if (target.scope === "category") tags.push(categoryScopeTag);
-  }
+  const restricted = offer.excludeBundles || offer.excludeSale;
+  const eligibility = restricted ? await prepareEligibility(target, offer.excludeBundles, offer.excludeSale) : null;
+  const tags = discountTags([tag, savedTag], eligibility, target, offer.excludeBundles, offer.excludeSale);
   const common = {
     // Shopify updates variant membership asynchronously after a collection or its scope changes.
-    title, tags, startsAt: new Date(Date.now() + (eligibility ? eligibilityIndexDelayMs : 0)).toISOString(),
+    title: offer.title, tags, startsAt: new Date(Date.now() + (eligibility ? eligibilityIndexDelayMs : 0)).toISOString(),
     context: { all: "ALL" },
     combinesWith: { productDiscounts: true, orderDiscounts: false, shippingDiscounts: true },
-    ...(code && { code }),
+    ...(offer.code && { code: offer.code }),
   };
   const items = eligibility ? { collections: { add: [eligibility.id] } }
     : target.scope === "all" ? { all: true } : target.scope === "product"
     ? { products: { productsToAdd: [target.productId] } } : { collections: { add: target.collectionIds } };
-  const value = unit === "percent" ? { percentage: amount / 100 } : { discountAmount: { amount: amount.toFixed(2), appliesOnEachItem: true } };
-  await submitPromotion(method, { ...common, customerGets: { items, value } });
+  const id = await submitPromotion(offer.method, { ...common, customerGets: { items, value: discountValue(offer.unit, offer.amount) } });
+  const display = displayedOffer(id, form, offer, target, true);
+  if (display) await syncDisplayedOffer(id, display);
 }
 
 async function prepareEligibility(target: PromotionTarget, excludeBundles: boolean, excludeSale: boolean) {
@@ -212,14 +262,218 @@ async function submitPromotion(method: "code" | "automatic", discount: Record<st
     }`, { discount });
   checkResult(result);
   if (!result.saved?.id) throw new Error("Shopify לא אישרה את יצירת המבצע.");
+  return result.saved.id;
 }
 
-async function readOwnedPromotion(id: string) {
+function displayedOffer(id: string, form: FormData, offer: { method: "code" | "automatic"; unit: "percent" | "fixed"; amount: number; excludeBundles: boolean; excludeSale: boolean }, target: PromotionTarget, active: boolean) {
+  if (form.get("showOnProducts") !== "on") return null;
+  const labelValue = form.get("offerLabel");
+  const label = typeof labelValue === "string" ? labelValue.trim() : "";
+  if (!label || label.length > 60) throw new InvalidPromotion(label ? "טקסט התווית יכול להכיל עד 60 תווים." : "הזינו את טקסט התווית שתופיע על המוצרים.");
+  const productId = target.scope === "product" ? field(form, "productId", 255) : "";
+  return {
+    id, active, unit: offer.unit, amount: offer.amount, scope: target.scope, productId,
+    category: target.scope === "category" ? target.path : "",
+    excludeBundles: offer.excludeBundles, excludeSale: offer.excludeSale, showPrice: true,
+    automatic: offer.method === "automatic", label,
+  } satisfies PriceOffer;
+}
+
+async function syncDisplayedOffer(id: string, offer: PriceOffer | null) {
+  await changeAdminStore(store => {
+    const offers = (store.priceOffers ?? []).filter(item => item.id !== id);
+    store.priceOffers = offer ? [offer, ...offers] : offers;
+  });
+}
+
+async function submitPromotionUpdate(method: "code" | "automatic", id: string, discount: Record<string, unknown>) {
+  const { mutation, argument, input, saved } = method === "code"
+    ? { mutation: "discountCodeBasicUpdate", argument: "basicCodeDiscount", input: "DiscountCodeBasicInput", saved: "codeDiscountNode" }
+    : { mutation: "discountAutomaticBasicUpdate", argument: "automaticBasicDiscount", input: "DiscountAutomaticBasicInput", saved: "automaticDiscountNode" };
+  const { result } = await adminGraphQL<{ result: Result & { saved: { id: string } | null } }>(`
+    mutation UpdateAdminPromotion($id: ID!, $discount: ${input}!) {
+      result: ${mutation}(id: $id, ${argument}: $discount) { saved: ${saved} { id } userErrors { field message } }
+    }`, { id, discount });
+  checkResult(result);
+  if (!result.saved?.id) throw new Error("Shopify לא אישרה את עדכון המבצע.");
+}
+
+function discountNodeId(node: DiscountNode) {
+  const code = node.discount.__typename.startsWith("DiscountCode");
+  return `gid://shopify/Discount${code ? "Code" : "Automatic"}Node/${node.id.split("/").at(-1)}`;
+}
+
+async function readOwnedPromotion(id: string, details = false) {
   if (!discountId.test(id)) throw new InvalidPromotion("המבצע שנבחר אינו תקין.");
   const { discountNode: node } = await adminGraphQL<{ discountNode: DiscountNode | null }>(
-    `query FindAdminPromotion($id: ID!) { discountNode(id: $id) { ${discountFields} } }`, { id });
-  if (!node?.discount.tags?.includes(tag)) throw new InvalidPromotion("המבצע אינו מופיע ברשימת המבצעים שנוצרו כאן.");
+    `query FindAdminPromotion($id: ID!) { discountNode(id: $id) { ${discountSelection(details)} } }`, { id });
+  if (!node?.discount?.tags?.includes(tag)) throw new InvalidPromotion("המבצע אינו מופיע ברשימת המבצעים שנוצרו כאן.");
   return node;
+}
+
+function promotionMethod(discount: Discount) {
+  if (discount.__typename === "DiscountCodeBasic") return "code" as const;
+  if (discount.__typename === "DiscountAutomaticBasic") return "automatic" as const;
+  return undefined;
+}
+
+function readSelection(items: DiscountItems | undefined): ItemSelection {
+  if (!items || items.products?.pageInfo?.hasNextPage || items.collections?.pageInfo?.hasNextPage) {
+    throw new InvalidPromotion("לא הצלחנו לקרוא את כל הפריטים של המבצע.");
+  }
+  if (items.allItems || items.__typename === "AllDiscountItems") return { all: true, products: [], collections: [] };
+  return {
+    all: false,
+    products: items.products?.nodes.map(node => node.id) ?? [],
+    collections: items.collections?.nodes.map(node => ({ id: node.id, handle: node.handle || "" })) ?? [],
+  };
+}
+
+function sameIds(left: string[], right: string[]) {
+  return left.length === right.length && left.every(id => right.includes(id));
+}
+
+function collectionIds(items: ItemSelection) {
+  return items.collections.map(item => item.id);
+}
+
+function itemInput(current: ItemSelection, next: ItemSelection) {
+  const currentCollections = collectionIds(current);
+  const nextCollections = collectionIds(next);
+  if (current.all === next.all && sameIds(current.products, next.products) && sameIds(currentCollections, nextCollections)) return undefined;
+  // all replaces the previous product and collection selection, so removals are not sent with it.
+  if (next.all) return { all: true };
+  const productsToAdd = next.products.filter(id => !current.products.includes(id));
+  const productsToRemove = current.products.filter(id => !next.products.includes(id));
+  const add = nextCollections.filter(id => !currentCollections.includes(id));
+  const remove = currentCollections.filter(id => !nextCollections.includes(id));
+  return {
+    ...(current.all ? { all: false } : {}),
+    ...(productsToAdd.length || productsToRemove.length ? { products: {
+      ...(productsToAdd.length ? { productsToAdd } : {}),
+      ...(productsToRemove.length ? { productsToRemove } : {}),
+    } } : {}),
+    ...(add.length || remove.length ? { collections: {
+      ...(add.length ? { add } : {}),
+      ...(remove.length ? { remove } : {}),
+    } } : {}),
+  };
+}
+
+function amountText(value: DiscountValue) {
+  if (typeof value.percentage === "number") {
+    const amount = Math.round(value.percentage * 10000) / 100;
+    if (amount <= 0 || amount > 100) throw new InvalidPromotion("אחוז ההנחה השמור אינו ניתן לעריכה.");
+    return { unit: "percent" as const, amount: String(amount) };
+  }
+  const fixed = Number(value.amount?.amount);
+  if (!Number.isFinite(fixed) || fixed <= 0) throw new InvalidPromotion("סכום ההנחה השמור אינו ניתן לעריכה.");
+  return { unit: "fixed" as const, amount: String(Math.round(fixed * 100) / 100) };
+}
+
+function matchCategory(ids: string[], categories: { value: string; collectionIds: string[] }[]) {
+  const wanted = new Set(ids);
+  const matches = categories.filter(category => category.collectionIds.length === wanted.size && category.collectionIds.every(id => wanted.has(id)));
+  return matches.sort((a, b) => b.value.length - a.value.length)[0];
+}
+
+async function scopeFromEligibility(handle: string, products: { id: string; name: string; shopifyProductId?: string }[]) {
+  const collection = await findPromotionEligibility(handle);
+  const meta = collection?.metadata?.jsonValue;
+  if (!collection || !meta) throw new InvalidPromotion("אוסף הזכאות של המבצע אינו זמין ב־Shopify.");
+  if (meta.scope === "product" && typeof meta.productId === "string") {
+    const product = products.find(item => item.shopifyProductId === meta.productId);
+    if (!product) throw new InvalidPromotion("המוצר של המבצע אינו מופיע בקטלוג.");
+    return { scope: "product" as const, productId: product.id, category: "" };
+  }
+  if (typeof meta.path === "string") return { scope: "category" as const, productId: "", category: meta.path };
+  if (meta.scope === "all") return { scope: "all" as const, productId: "", category: "" };
+  const label = collection.title?.startsWith("זכאות למבצע · ") ? collection.title.slice("זכאות למבצע · ".length) : "";
+  if (label === "כל האתר") return { scope: "all" as const, productId: "", category: "" };
+  const named = products.filter(item => item.name === label);
+  if (named.length === 1) return { scope: "product" as const, productId: named[0].id, category: "" };
+  throw new InvalidPromotion("לא הצלחנו לשחזר על אילו פריטים המבצע חל. אפשר למחוק אותו וליצור אותו מחדש.");
+}
+
+async function savedScope(selection: ItemSelection, products: { id: string; name: string; shopifyProductId?: string }[], categories: { value: string; collectionIds: string[] }[]) {
+  if (selection.all) return { scope: "all" as const, productId: "", category: "" };
+  if (selection.products.length === 1 && !selection.collections.length) {
+    const product = products.find(item => item.shopifyProductId === selection.products[0]);
+    if (!product) throw new InvalidPromotion("המוצר של המבצע אינו מופיע בקטלוג.");
+    return { scope: "product" as const, productId: product.id, category: "" };
+  }
+  const [only] = selection.collections;
+  if (only && selection.collections.length === 1 && !selection.products.length && eligibilityHandle.test(only.handle)) {
+    return scopeFromEligibility(only.handle, products);
+  }
+  const category = !selection.products.length ? matchCategory(collectionIds(selection), categories) : undefined;
+  if (!category) throw new InvalidPromotion("לא הצלחנו לשחזר על אילו פריטים המבצע חל. אפשר למחוק אותו וליצור אותו מחדש.");
+  return { scope: "category" as const, productId: "", category: category.value };
+}
+
+export async function readPromotionDraft(id: string): Promise<PromotionDraft> {
+  const node = await readOwnedPromotion(id, true);
+  const method = promotionMethod(node.discount);
+  if (!method || !node.discount.customerGets) throw new InvalidPromotion("אפשר לערוך רק קופון או הנחה אוטומטית שנוצרו במסך הזה.");
+  const [{ products }, categories] = await Promise.all([loadShopCatalog(), promotionCategories()]);
+  const saved = await savedScope(readSelection(node.discount.customerGets.items), products, categories);
+  if (saved.scope === "category" && !categories.some(category => category.value === saved.category)) {
+    throw new InvalidPromotion("הקטגוריה של המבצע כבר לא קיימת. מחקו את המבצע וצרו אותו מחדש.");
+  }
+  const pricing = amountText(node.discount.customerGets.value);
+  const offer = (await readAdminStore()).priceOffers?.find(item => item.id === node.id);
+  return {
+    id: node.id, title: node.discount.title, method, code: node.discount.codes?.nodes[0]?.code ?? "",
+    ...pricing, ...saved,
+    excludeBundles: node.discount.tags.includes(excludeBundlesTag) || node.discount.tags.includes(excludeBundlesAndSaleTag),
+    excludeSale: excludesSale(node.discount.tags), ended: node.discount.status === "EXPIRED",
+    showPrice: offer?.active === true && offer.showPrice, label: offer?.label ?? "",
+  };
+}
+
+function nextSelection(target: PromotionTarget, eligibilityId?: string): ItemSelection {
+  if (eligibilityId) return { all: false, products: [], collections: [{ id: eligibilityId, handle: "" }] };
+  if (target.scope === "all") return { all: true, products: [], collections: [] };
+  if (target.scope === "product") return { all: false, products: [target.productId], collections: [] };
+  return { all: false, products: [], collections: target.collectionIds.map(id => ({ id, handle: "" })) };
+}
+
+export async function updatePromotion(form: FormData) {
+  const node = await readOwnedPromotion(field(form, "id", 120), true);
+  const method = promotionMethod(node.discount);
+  if (!method || !node.discount.customerGets) throw new InvalidPromotion("אפשר לערוך רק קופון או הנחה אוטומטית שנוצרו במסך הזה.");
+  const offer = readPromotionForm(form);
+  if (offer.method !== method) throw new InvalidPromotion("אי אפשר להחליף בין קוד קופון להנחה אוטומטית.");
+  const target = await readTarget(form);
+  const current = readSelection(node.discount.customerGets.items);
+  const restricted = offer.excludeBundles || offer.excludeSale;
+  const eligibility = restricted ? await prepareEligibility(target, offer.excludeBundles, offer.excludeSale) : null;
+  const kept = node.discount.tags.find(value => submissionTag.test(value));
+  const tags = discountTags([tag, ...(kept ? [kept] : [])], eligibility, target, offer.excludeBundles, offer.excludeSale);
+  if (method === "automatic" && tags.length > 5) {
+    throw new InvalidPromotion("למבצע האוטומטי יש יותר מדי הגדרות. מחקו אותו וצרו אותו מחדש.");
+  }
+  const items = itemInput(current, nextSelection(target, eligibility?.id));
+  const delay = !!eligibility && node.discount.status !== "EXPIRED" && !current.collections.some(item => item.id === eligibility.id);
+  await submitPromotionUpdate(method, discountNodeId(node), {
+    title: offer.title, tags, ...(offer.code && { code: offer.code }),
+    ...(delay && { startsAt: new Date(Date.now() + eligibilityIndexDelayMs).toISOString() }),
+    customerGets: { ...(items && { items }), value: discountValue(offer.unit, offer.amount) },
+  });
+  await syncDisplayedOffer(node.id, displayedOffer(node.id, form, offer, target, node.discount.status !== "EXPIRED"));
+}
+
+export async function deletePromotion(id: string) {
+  const node = await readOwnedPromotion(id);
+  const code = node.discount.__typename.startsWith("DiscountCode");
+  const mutation = code ? "discountCodeDelete" : "discountAutomaticDelete";
+  const deleted = code ? "deletedCodeDiscountId" : "deletedAutomaticDiscountId";
+  const { result } = await adminGraphQL<{ result: Result & { deleted?: string | null } }>(
+    `mutation DeleteAdminPromotion($id: ID!) { result: ${mutation}(id: $id) { deleted: ${deleted} userErrors { field message } } }`,
+    { id: discountNodeId(node) });
+  checkResult(result);
+  if (!result.deleted) throw new Error("Shopify לא אישרה את מחיקת המבצע.");
+  await syncDisplayedOffer(id, null).catch(error => console.error("Could not remove the displayed promotion price", error));
 }
 
 export async function refreshPromotionCategory(id: string) {
@@ -237,13 +491,23 @@ export async function refreshPromotionCategory(id: string) {
 
 export async function endPromotion(id: string) {
   const node = await readOwnedPromotion(id);
-  if (node.discount.status === "EXPIRED") return;
+  if (node.discount.status === "EXPIRED") {
+    await changeAdminStore(store => {
+      const offer = store.priceOffers?.find(item => item.id === id);
+      if (offer) offer.active = false;
+    }).catch(error => console.error("Could not hide the ended promotion price", error));
+    return;
+  }
   const code = node.discount.__typename.startsWith("DiscountCode");
   const mutation = code ? "discountCodeDeactivate" : "discountAutomaticDeactivate";
   const saved = code ? "codeDiscountNode" : "automaticDiscountNode";
   const { result } = await adminGraphQL<{ result: Result & { saved: { id: string } | null } }>(
     `mutation EndPromotion($id: ID!) { result: ${mutation}(id: $id) { saved: ${saved} { id } userErrors { field message } } }`,
-    { id: `gid://shopify/Discount${code ? "Code" : "Automatic"}Node/${id.split("/").at(-1)}` });
+    { id: discountNodeId(node) });
   checkResult(result);
   if (!result.saved) throw new Error("Shopify לא אישרה את סיום המבצע.");
+  await changeAdminStore(store => {
+    const offer = store.priceOffers?.find(item => item.id === id);
+    if (offer) offer.active = false;
+  }).catch(error => console.error("Could not hide the ended promotion price", error));
 }
