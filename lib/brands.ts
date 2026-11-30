@@ -45,6 +45,7 @@ export const BRANDS: Brand[] = [
   { id: "justrite", name: "Justrite", logo: "/images/brands/justrite.webp" },
   { id: "rayovac", name: "RAYOVAC", logo: "/images/brands/rayovac.webp" },
   { id: "regeltex", name: "REGELTEX", logo: "/images/brands/regeltex.webp" },
+  { id: "cohen-brothers", name: "האחים כהן", logo: "/logo.avif" },
 ];
 
 export const brandById = (id: string) => BRANDS.find(brand => brand.id === id);
@@ -69,6 +70,8 @@ const brandAliases: Record<string, string> = {
   "בקינה": "Bekina Boots",
   "ahim cohen": "האחים כהן",
   "ahim cohenn": "האחים כהן",
+  "cohen brothers": "האחים כהן",
+  "cohen brother": "האחים כהן",
   "האחים כהן – ביגוד והלבשה": "האחים כהן",
 };
 

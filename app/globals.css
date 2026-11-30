@@ -830,9 +830,13 @@ img { max-width: 100%; }
 .pdp-brand-link:hover .product-brand { border-color: var(--muted); }
 .pdp-brand-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .product-brand-inline { position: static; flex-shrink: 0; align-self: flex-start; box-shadow: none; width: 68px; height: 28px; padding: 3px 5px; }
+.product-brand-cohen-brothers { width: 120px; }
+.product-brand-inline.product-brand-cohen-brothers { width: 108px; }
 @media (max-width: 767px) {
   .product-brand { right: 8px; bottom: 8px; width: 68px; height: 30px; padding: 4px 5px; }
   .product-brand-inline { width: 62px; height: 26px; }
+  .product-brand-cohen-brothers { width: 104px; }
+  .product-brand-inline.product-brand-cohen-brothers { width: 96px; }
 }
 .pt h3 { font-size: 15px; font-weight: 600; line-height: 1.35; margin: 0; text-wrap: pretty; }
 .pt h3:hover { text-decoration: underline; text-underline-offset: 3px; }

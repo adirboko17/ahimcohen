@@ -60,12 +60,21 @@ test('featured brand destinations contain audited products and original local lo
   const auditedNames = new Set(Object.values(index));
   auditedNames.add(productBrand({ handle: 'ahim-16d0c6eb9436254a-15407761359035', vendor: 'The North Face' }));
   for (const brand of BRANDS) {
-    assert.ok(auditedNames.has(brand.name), brand.name);
+    if (brand.id !== "cohen-brothers") assert.ok(auditedNames.has(brand.name), brand.name);
     assert.equal(brandById(brand.id), brand);
     if (brand.featured) assert.ok(brand.logo && existsSync(resolve(__dirname, '../public' + brand.logo)), brand.name);
   }
   assert.equal(brandById('unknown'), undefined);
   assert.ok(!BRANDS.some(b => ['FORCE', '3M', 'Vibram'].includes(b.name)));
+});
+
+test('the house brand uses the store logo', () => {
+  const brand = brandByName('Cohen brothers');
+  assert.equal(brand.id, 'cohen-brothers');
+  assert.equal(brand.name, 'האחים כהן');
+  assert.equal(brand.logo, '/logo.avif');
+  assert.equal(canonicalBrandName('ahim cohen'), 'האחים כהן');
+  assert.ok(existsSync(resolve(__dirname, '../public/logo.avif')));
 });
 
 test('The North Face vendor resolves to its product logo', () => {

@@ -15,6 +15,10 @@ function load(file, deps = {}) {
 
 const brands = load("lib/brands.ts");
 const gallerySettings = load("lib/product-gallery.ts");
+const variations = load("lib/admin/product-variations.ts", {
+  "@/lib/colors": load("lib/colors.ts"),
+  "@/lib/sizes": load("lib/sizes.ts"),
+});
 let uploadCount = 0;
 const uploads = load("lib/admin/product-image-upload.ts", {
   "server-only": {}, "@/lib/product-gallery": gallerySettings,
@@ -37,7 +41,7 @@ function shop(failOnce = false) {
   let product;
   const api = load("lib/admin/create-product.ts", {
     "server-only": {}, "@/lib/brands": brands, "@/lib/catalog": { CATS: categories },
-    "@/lib/product-gallery": gallerySettings, "./product-image-upload": uploads,
+    "@/lib/product-gallery": gallerySettings, "./product-image-upload": uploads, "./product-variations": variations,
     "@/lib/category-placement": load("lib/category-placement.ts"), "./storage": { readAdminStore: async () => ({}) },
     "@/lib/suppliers/shopify": {}, "@/lib/suppliers/storefront-collections": { supplierStorefrontCollections: async () => [
       { id: "shirts", published: true, manual: true, paths: [{ parentId: "work", sub: "חולצות" }] },
@@ -76,6 +80,8 @@ for (const sale of ["", "79.50"]) test(`manual product publishes with ${sale ? "
   assert.equal(product.descriptionHtml, "<p>חולצה &lt;קלה&gt;</p>");
   assert.equal(product.variants[0].price, sale || "99.90");
   assert.equal(product.variants[0].compareAtPrice, sale ? "99.90" : null);
+  assert.equal(product.productOptions[0].name, "Title");
+  assert.deepEqual(input.variations, { sizes: [], colors: [] });
   const directory = brands.catalogBrands([{ id: handle, brand: product.vendor }, { id: handle + "2", brand: product.vendor }]);
   assert.equal(directory.filter(brand => brand.name === product.vendor).length, 1);
   assert.match(directory.at(-1).id, /^brand-[a-f0-9]+$/);
@@ -88,6 +94,63 @@ test("retry after a partial publication resumes the saved product and rejects ch
   await assert.rejects(api.publishManualProduct({ ...input, title: "מוצר שונה" }), /לא ניתן להשלים/);
   assert.equal(await api.publishManualProduct(input), await api.publishManualProduct(input));
   assert.equal(api.created.length, 1);
+});
+
+test("size and color variations become one Shopify variant per combination", async () => {
+  const api = shop();
+  const data = form();
+  for (const size of ["s", "M", "2xl"]) data.append("size", size);
+  data.append("color", "black");
+  data.append("color", "לבן");
+  const input = await api.readProductForm(data);
+  assert.deepEqual(input.variations, { sizes: ["S", "M", "2XL"], colors: ["שחור", "לבן"] });
+  await api.publishManualProduct(input);
+  const [product] = api.created;
+  assert.deepEqual(product.productOptions, [
+    { name: "צבע", values: [{ name: "שחור" }, { name: "לבן" }] },
+    { name: "מידה", values: [{ name: "S" }, { name: "M" }, { name: "2XL" }] },
+  ]);
+  assert.equal(product.variants.length, 6);
+  assert.deepEqual(product.variants[0].optionValues, [
+    { optionName: "צבע", name: "שחור" },
+    { optionName: "מידה", name: "S" },
+  ]);
+  assert.deepEqual(product.variants[5].optionValues, [
+    { optionName: "צבע", name: "לבן" },
+    { optionName: "מידה", name: "2XL" },
+  ]);
+  assert.equal(product.variants[3].price, "99.90");
+  assert.equal(product.variants[3].compareAtPrice, null);
+
+  const sizesOnly = form("79.50");
+  for (const size of ["L", "XL"]) sizesOnly.append("size", size);
+  const sized = shop();
+  await sized.publishManualProduct(await sized.readProductForm(sizesOnly));
+  assert.deepEqual(sized.created[0].productOptions.map(option => option.name), ["מידה"]);
+  assert.deepEqual(sized.created[0].variants.map(variant => variant.optionValues[0].name), ["L", "XL"]);
+  assert.equal(sized.created[0].variants[0].price, "79.50");
+  assert.equal(sized.created[0].variants[0].compareAtPrice, "99.90");
+});
+
+test("variation aliases collapse and invalid combinations are rejected before Shopify writes", async () => {
+  const api = shop();
+  const aliased = form();
+  aliased.append("color", "black");
+  aliased.append("color", "שחור");
+  aliased.append("size", "XXL");
+  aliased.append("size", "2XL");
+  const input = await api.readProductForm(aliased);
+  assert.deepEqual(input.variations, { sizes: ["2XL"], colors: ["שחור"] });
+
+  const blank = form();
+  blank.append("size", "   ");
+  await assert.rejects(api.readProductForm(blank), api.InvalidProduct);
+
+  const tooMany = form();
+  for (let n = 0; n < 20; n++) tooMany.append("size", String(30 + n));
+  for (let n = 0; n < 11; n++) tooMany.append("color", `גוון ${n}`);
+  await assert.rejects(api.readProductForm(tooMany), /200/);
+  assert.deepEqual(api.created, []);
 });
 
 test("invalid prices, mismatched taxonomy and blank brand are rejected before Shopify writes", async () => {

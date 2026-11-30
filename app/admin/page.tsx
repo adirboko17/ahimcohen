@@ -52,7 +52,7 @@ type Tab = keyof typeof tabs;
 
 const overview = { title: "סקירת החנות", description: "מצב הקטלוג, הבאנדלים והבאנרים שמוצגים בדף הבית.", Icon: IconHome };
 const categoryTool = { title: "קטגוריות החנות", description: "הוספת קטגוריות ראשיות ותתי־קטגוריות לקטלוג.", Icon: IconGrid };
-const newProductTool = { title: "הוספת מוצר", description: "בחרו קטגוריות ומותג, קבעו מחיר ופרסמו את המוצר באתר.", Icon: IconPlus };
+const newProductTool = { title: "הוספת מוצר", description: "בחרו קטגוריות ומותג, הוסיפו מידות או צבעים, קבעו מחיר ופרסמו את המוצר באתר.", Icon: IconPlus };
 const editProductTool = { title: "עריכת מוצרים", description: "בחרו מוצר ועדכנו את השם, התיאור, המחירים או המק״ט.", Icon: IconPencil };
 const promotionsTool = { title: "קופונים ומבצעים", description: "צרו קוד קופון, הנחה אוטומטית או מחירי מבצע, וקבעו איך המחיר יוצג בעמודי המוצר.", Icon: IconBag };
 const colorTool = { title: "מיפוי צבעים", description: "בחרו משפחת צבע ודוגמית לגוונים שמופיעים תחת ״צבעים נוספים״.", Icon: IconFilter };

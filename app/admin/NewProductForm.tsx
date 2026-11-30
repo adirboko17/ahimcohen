@@ -4,8 +4,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Category } from "@/lib/catalog";
 import { fmt } from "@/lib/pricing";
 import { IconGrid, IconPencil, IconPlus, IconTrash, IconUpload } from "@/components/icons";
+import { variationLimits } from "@/lib/admin/product-variations";
 import { ProductGalleryPicker } from "./ProductGalleryPicker";
 import { ProductBrandPicker } from "./ProductBrandPicker";
+import { ProductVariationsPicker } from "./ProductVariationsPicker";
 
 type Row = { key: number; parentId: string; sub: string };
 const firstRow: Row = { key: 0, parentId: "", sub: "" };
@@ -47,6 +49,10 @@ export function NewProductForm({ categories, brands }: { categories: Category[];
   const [photos, setPhotos] = useState<File[]>([]);
   const [regular, setRegular] = useState("");
   const [sale, setSale] = useState("");
+  const [sizesOn, setSizesOn] = useState(false);
+  const [colorsOn, setColorsOn] = useState(false);
+  const [sizes, setSizes] = useState<string[]>([]);
+  const [colors, setColors] = useState<string[]>([]);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [published, setPublished] = useState<{ handle: string; title: string } | null>(null);
@@ -71,6 +77,19 @@ export function NewProductForm({ categories, brands }: { categories: Category[];
     if (sale && !discounted) {
       setError("מחיר המבצע צריך להיות נמוך מהמחיר המקורי.");
       form.querySelector<HTMLInputElement>('[name="sale"]')?.focus();
+      return;
+    }
+    if (sizesOn && !sizes.length) {
+      setError("הוסיפו לפחות מידה אחת, או בטלו את הוספת המידות.");
+      return;
+    }
+    if (colorsOn && !colors.length) {
+      setError("הוסיפו לפחות צבע אחד, או בטלו את הוספת הצבעים.");
+      return;
+    }
+    const combinations = (sizesOn ? sizes.length : 1) * (colorsOn ? colors.length : 1);
+    if ((sizesOn || colorsOn) && combinations > variationLimits.combinations) {
+      setError(`אפשר לפרסם עד ${variationLimits.combinations} שילובים של מידה וצבע.`);
       return;
     }
     requestId.current ||= crypto.randomUUID();
@@ -133,6 +152,8 @@ export function NewProductForm({ categories, brands }: { categories: Category[];
           {rows.length < 50 && <button type="button" className="np-text-action" onClick={() => setRows([...rows, { ...firstRow, key: nextRow.current++ }])}><IconPlus size={14} />שיוך לקטגוריה נוספת</button>}
         </section>
       </div>
+      <ProductVariationsPicker sizesOn={sizesOn} colorsOn={colorsOn} sizes={sizes} colors={colors}
+        onSizesOn={setSizesOn} onColorsOn={setColorsOn} onSizes={setSizes} onColors={setColors} />
       <section className="np-card np-prices" aria-labelledby="np-prices-title">
         <header className="np-card-heading"><h2 id="np-prices-title">תמחור</h2></header>
         <div className="np-pair">

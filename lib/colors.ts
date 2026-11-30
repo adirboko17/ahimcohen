@@ -66,6 +66,8 @@ export const HEX: Record<string, string> = Object.fromEntries(
   definitions.flatMap(([background, names]) => names.map(name => [colorKey(name), background])),
 );
 
+export const catalogColorNames: readonly string[] = definitions.map(([, names]) => names[0]);
+
 // Some Shopify packs use a "מארזים" option for the colors of their contents.
 export function packColors(value: string): string | undefined {
   const pair = /^מארז\s+(.+\/.+)$/u.exec(readableColor(value))?.[1];

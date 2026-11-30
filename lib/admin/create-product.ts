@@ -12,6 +12,7 @@ import { supplierStorefrontCollections } from "@/lib/suppliers/storefront-collec
 import { readAdminStore } from "./storage";
 import { galleryLimit } from "@/lib/product-gallery";
 import { productRequestId, readProductImageReceipt, stageManualProductImage } from "./product-image-upload";
+import { InvalidVariations, readProductVariations } from "./product-variations";
 
 export class InvalidProduct extends Error {}
 
@@ -55,7 +56,42 @@ export async function readProductForm(form: FormData) {
     if (!parent || typeof sub !== "string" || (sub && !parent.subs.includes(sub))) throw new InvalidProduct("בחרו קטגוריה ותת־קטגוריה תואמות מהרשימה.");
     return { parentId: parent.id, parent: parent.name, sub };
   });
-  return { requestId, title, vendor, regular, sale, description, paths, image, gallery };
+  let variations: ReturnType<typeof readProductVariations>;
+  try { variations = readProductVariations(form); }
+  catch (error) {
+    if (error instanceof InvalidVariations) throw new InvalidProduct(error.message);
+    throw error;
+  }
+  return { requestId, title, vendor, regular, sale, description, paths, image, gallery, variations };
+}
+
+function manualVariants(input: Input) {
+  const price = input.sale ?? input.regular;
+  const compareAtPrice = input.sale ? input.regular : null;
+  const base = { price, compareAtPrice, inventoryItem: { tracked: false, requiresShipping: true } };
+  const { sizes, colors } = input.variations;
+  if (!sizes.length && !colors.length) {
+    return {
+      productOptions: [{ name: "Title", values: [{ name: "Default Title" }] }],
+      variants: [{ ...base, optionValues: [{ optionName: "Title", name: "Default Title" }] }],
+    };
+  }
+  const productOptions = [
+    ...(colors.length ? [{ name: "צבע", values: colors.map((name) => ({ name })) }] : []),
+    ...(sizes.length ? [{ name: "מידה", values: sizes.map((name) => ({ name })) }] : []),
+  ];
+  const colorValues = colors.length ? colors : [""];
+  const sizeValues = sizes.length ? sizes : [""];
+  return {
+    productOptions,
+    variants: colorValues.flatMap((color) => sizeValues.map((size) => ({
+      ...base,
+      optionValues: [
+        ...(color ? [{ optionName: "צבע", name: color }] : []),
+        ...(size ? [{ optionName: "מידה", name: size }] : []),
+      ],
+    }))),
+  };
 }
 
 type Input = Awaited<ReturnType<typeof readProductForm>>;
@@ -103,9 +139,7 @@ export async function publishManualProduct(input: Input) {
         product{${productFields}} userErrors{message}}}`,
       { channel, input: { handle, title: input.title, vendor: input.vendor, status: "DRAFT", descriptionHtml, collections, files,
         metafields: [{ namespace: "ahim_admin", key: "submission", type: "single_line_text_field", value: digest }],
-        productOptions: [{ name: "Title", values: [{ name: "Default Title" }] }],
-        variants: [{ optionValues: [{ optionName: "Title", name: "Default Title" }], price: input.sale ?? input.regular,
-          compareAtPrice: input.sale ? input.regular : null, inventoryItem: { tracked: false, requiresShipping: true } }],
+        ...manualVariants(input),
       } },
     );
     if (productSet.userErrors.length) throw new Error(productSet.userErrors.map(error => error.message).join(" · "));
