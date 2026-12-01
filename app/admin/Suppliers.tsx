@@ -61,7 +61,7 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
       rows.length ? stockUpdateCounts().catch(() => null) : new Map<string, number>(),
     ]);
     const activeRun = sites.some(site => site.state === "queued" || site.state === "running");
-    const monitoring = sites.filter(site => site.monitor_hours > 0);
+    const monitoring = sites.filter(site => site.monitor_hours > 0 && site.baseline_at);
     const nextAt = Math.min(...monitoring
       .map(site => Date.parse(site.next_monitor_at ?? "")).filter(Number.isFinite));
     return (
@@ -90,9 +90,9 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
               </header>
               {progress && !monitorRun && <PullProgress site={progress} />}
               {site.last_error && <p className="supplier-site-error">{site.last_error}</p>}
-              <MonitorSettings domain={site.domain} hours={site.monitor_hours} ready={!!site.baseline_at}
+              <MonitorSettings domain={site.domain} ready={!!site.baseline_at}
                 last={monitorRun && site.state === "complete" ? site.finished_at ?? site.last_monitor_ok : site.last_monitor_ok}
-                next={site.next_monitor_at} fullCatalog={site.pull_all} busy={busy} progress={monitorRun ? progress : undefined} />
+                next={site.next_monitor_at} busy={busy} progress={monitorRun ? progress : undefined} />
               {monitorRun && !!site.issues.length && <Link className="supplier-monitor-issues" href={supplierUrl(site.domain, "catalog")}>
                 {site.issues.length} מוצרים דורשים בדיקה <IconFwd/>
               </Link>}

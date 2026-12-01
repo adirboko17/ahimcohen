@@ -3,13 +3,15 @@ import { processNextImport } from "./import-queue";
 import { randomUUID } from "node:crypto";
 import { revalidateTag } from "next/cache";
 import { shopDomain } from "@/lib/shopify/config";
-import { catalogPageSize, descendants, monitorIntervals, type Site } from "./catalog-model";
+import { catalogPageSize, descendants, type Site } from "./catalog-model";
 import { canonicalDomain, sourceReader } from "./public-source";
 import { catalogPage, discoverCategories, readWooProduct, wooThumbnail } from "./woocommerce";
 import { discoverShopify, indexShopifyPage, readShopifyProduct } from "./shopify-source";
 import { markScanError, previews, savePreview, shopFilter, supplierRequest } from "./storage";
 
 const sitesTable = "ahim_supplier_sites";
+const dailyMonitorHours = 24;
+const nextDailyMonitorAt = (now: number) => new Date(now + dailyMonitorHours * 60 * 60 * 1000).toISOString();
 // The staging index is only needed by the worker. Keep it out of admin responses and client props.
 const publicColumns = "domain,removed_at,platform,currency,monitor_hours,next_monitor_at,last_monitor_ok,baseline_at,run_kind,phase,linked_cursor,index_group,index_page,categories,mappings,selection,pull_all,percent,state,cursor_page,page_count,pulled,pull_started_at,pull_sampled_at,pull_checked,pull_total,issues,last_error,discovered_at,finished_at,lease_until,attempts";
 const where = (domain: string) => ({ ...shopFilter(), domain: "eq." + domain, removed_at: "is.null" });
@@ -32,11 +34,11 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "קריאת ה
 const retryAt = (e: unknown) => e instanceof Error && "retryAt" in e && typeof e.retryAt === "string" ? e.retryAt : null;
 export async function discoverSite(input: string) {
   const domain = await canonicalDomain(input);
-  await supplierRequest(
+  const [site] = await supplierRequest<Pick<Site, "baseline_at" | "next_monitor_at">>(
     sitesTable,
     "POST",
     { on_conflict: "shop_domain,domain" },
-    { shop_domain: shopDomain(), domain, removed_at: null },
+    { shop_domain: shopDomain(), domain, removed_at: null, monitor_hours: dailyMonitorHours },
     "resolution=merge-duplicates,return=representation",
   );
   try {
@@ -47,7 +49,8 @@ export async function discoverSite(input: string) {
       if (retryAt(e)) throw e;
       source = await discoverShopify(await sourceReader(domain));
     }
-    const saved = await updateSite(domain, { ...source, discovered_at: new Date().toISOString(), last_error: null },
+    const saved = await updateSite(domain, { ...source, discovered_at: new Date().toISOString(), last_error: null,
+      ...(site?.baseline_at && !site.next_monitor_at ? { next_monitor_at: nextDailyMonitorAt(Date.now()) } : {}) },
       { state: "not.in.(queued,running)" });
     if (!saved.length) throw new Error("רשימת האוספים תוכל להתעדכן בסיום המשיכה.");
     return domain;
@@ -57,21 +60,13 @@ export async function discoverSite(input: string) {
   }
 }
 export async function removeSite(domain: string) {
-  await updateSite(domain, { removed_at: new Date().toISOString(), state: "idle", monitor_hours: 0, source_index: {}, lease: null, lease_until: null });
-}
-export async function scheduleMonitor(site: Site, hours: number) {
-  if (!monitorIntervals.some(n => n === hours) || (hours > 0 && !site.baseline_at))
-    throw new Error("יש להשלים משיכת בסיס תקינה ולבחור תדירות מהרשימה.");
-  if (!hours && site.run_kind === "monitor") {
-    await updateSite(site.domain, { monitor_hours: 0, state: "idle", lease: null, lease_until: null, source_index: {} },
-      { run_kind: "eq.monitor", state: "in.(queued,running)" });
-  }
-  await updateSite(site.domain, { monitor_hours: hours });
+  await updateSite(domain, { removed_at: new Date().toISOString(), state: "idle", monitor_hours: 0, next_monitor_at: null,
+    source_index: {}, lease: null, lease_until: null });
 }
 export async function queueMonitorScan(site: Site) {
   if (!site.baseline_at) throw new Error("יש להשלים משיכת קטלוג ראשונה לפני סריקה ידנית.");
   const rows = await updateSite(site.domain, {
-    state: "queued", run_kind: "monitor", phase: "linked",
+    state: "queued", run_kind: "monitor", phase: "linked", monitor_hours: dailyMonitorHours,
     linked_cursor: "", index_group: 0, index_page: 1, source_index: {},
     cursor_page: 1, page_count: 0, pulled: 0, pull_checked: 0, pull_total: null,
     pull_started_at: new Date().toISOString(), pull_sampled_at: null, finished_at: null,
@@ -92,6 +87,8 @@ export async function queuePull(site: Site, all: boolean, ids: string[], mapping
       run_kind: "pull", phase: site.platform === "shopify" ? "index" : "catalog",
       source_index: {}, index_group: 0, index_page: 1, linked_cursor: "",
       baseline_at: null,
+      monitor_hours: dailyMonitorHours,
+      next_monitor_at: null,
       cursor_page: 1,
       page_count: 0,
       pulled: 0,
@@ -135,7 +132,7 @@ async function runPage(domain: string, onStockApplied: () => void) {
   const lease = () => new Date(Date.now() + 180000).toISOString();
   const [site] = await updateSite(
     domain,
-    { state: "running", lease: token, lease_until: lease() },
+    { state: "running", monitor_hours: dailyMonitorHours, lease: token, lease_until: lease() },
     {
       state: "in.(queued,running)",
       or: `(lease_until.is.null,lease_until.lt.${new Date().toISOString()})`,
@@ -256,6 +253,8 @@ async function runPage(domain: string, onStockApplied: () => void) {
       }
       pulled++;
     }
+    const finishedAt = page.more ? null : Date.now();
+    const monitorReady = site.baseline_at || (site.run_kind === "pull" && (pulled > 0 || issues.length === 0));
     const saved = await updateSite(
       domain,
       {
@@ -270,8 +269,11 @@ async function runPage(domain: string, onStockApplied: () => void) {
         lease_until: null,
         attempts: 0,
         last_error: null,
-        finished_at: page.more ? null : new Date().toISOString(),
-        ...(page.more ? {} : { source_index: {} }),
+        finished_at: finishedAt === null ? null : new Date(finishedAt).toISOString(),
+        ...(finishedAt === null ? {} : {
+          source_index: {},
+          next_monitor_at: monitorReady ? nextDailyMonitorAt(finishedAt) : null,
+        }),
       },
       owned,
     );
@@ -286,14 +288,16 @@ async function runPage(domain: string, onStockApplied: () => void) {
     return page.more;
   } catch (e) {
     const attempts = site.attempts + 1;
+    const retry = attempts < 3;
     await updateSite(
       domain,
       {
-        state: attempts < 3 ? "queued" : "failed",
+        state: retry ? "queued" : "failed",
         attempts,
         last_error: message(e),
         lease: null,
-        lease_until: attempts < 3 ? retryAt(e) ?? new Date(Date.now() + attempts * 10000).toISOString() : null,
+        lease_until: retry ? retryAt(e) ?? new Date(Date.now() + attempts * 10000).toISOString() : null,
+        ...(!retry && site.baseline_at ? { next_monitor_at: nextDailyMonitorAt(Date.now()) } : {}),
       },
       owned,
     );

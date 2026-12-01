@@ -805,16 +805,6 @@ div.admin-product-suggestions { padding: 14px; color: var(--muted); }
 .supplier-monitor-actions {display:flex;flex-wrap:wrap;gap:8px}
 .supplier-monitor-actions .btn {min-height:40px}
 .supplier-site-monitor>.admin-feedback {margin:0}
-.supplier-monitor-settings {border-block-start:1px solid var(--admin-border);padding-block-start:8px}
-.supplier-monitor-settings summary {display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none;font-size:13px;font-weight:700}
-.supplier-monitor-settings summary::-webkit-details-marker {display:none}
-.supplier-monitor-settings summary::after {content:"";width:6px;height:6px;border-inline-end:1.5px solid;border-block-end:1.5px solid;transform:rotate(45deg);margin-inline:3px;margin-block-end:3px}
-.supplier-monitor-settings[open] summary::after {transform:rotate(225deg);margin-block:3px 0}
-.supplier-monitor-settings form {display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding-block-start:10px}
-.supplier-monitor-settings label {display:grid;gap:4px;flex:1;min-width:min(8em,100%)}
-.supplier-monitor-settings select {min-height:40px;font:inherit;padding:7px;background:white;border:1px solid #d1d2c9;border-radius:6px}
-.supplier-monitor-settings :is(small,p) {flex-basis:100%;margin:0}
-.supplier-monitor-settings small {font-size:12px}
 .supplier-monitor-issues {display:flex;align-items:center;justify-content:space-between;gap:8px;color:#745418;font-size:13px;font-weight:650}
 .supplier-monitor-issues:hover {text-decoration:underline;text-underline-offset:3px}
 @keyframes monitor-pulse {50% {opacity:.4}}

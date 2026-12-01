@@ -14,7 +14,7 @@ function load(file, dependencies) {
   return exports;
 }
 
-test("a manual scan starts the selected supplier's monitor job when daily monitoring is off", async () => {
+test("supplier scans start immediately and renew daily monitoring after success or exhausted retries", async () => {
   const domain = "supplier.example";
   const baseline = "2026-11-30T12:00:00.000Z";
   const otherDomain = "other.example";
@@ -25,7 +25,14 @@ test("a manual scan starts the selected supplier's monitor job when daily monito
   ]);
   const requests = [];
   const reads = [];
+  let sourceUnavailable = false;
   const sites = load("lib/suppliers/sites.ts", {
+    "./catalog-model": { catalogPageSize: 12, descendants: selection => selection },
+    "./public-source": { sourceReader: async () => {
+      if (sourceUnavailable) throw new Error("Supplier unavailable");
+    } },
+    "./woocommerce": { catalogPage: async () => ({ products: [], total: 0, pages: 0, more: false }) },
+    "./category-review-cache": { readSupplierCategoryReport: async () => {} },
     "./storage": {
       shopFilter: () => ({ shop_domain: "eq.shop.example" }),
       previews: async supplier => { reads.push(supplier); return []; },
@@ -38,7 +45,8 @@ test("a manual scan starts the selected supplier's monitor job when daily monito
         if (method === "GET") return [{ ...row }];
         requests.push({ filters, update });
         const busy = row.state === "queued" || row.state === "running";
-        if (filters.state === "not.in.(queued,running)" && (busy || filters.baseline_at !== "eq." + row.baseline_at)) return [];
+        if (filters.state === "not.in.(queued,running)" && busy) return [];
+        if (filters.baseline_at && filters.baseline_at !== "eq." + row.baseline_at) return [];
         if (filters.state === "in.(queued,running)" && !busy) return [];
         Object.assign(row, update);
         return [{ ...row }];
@@ -73,7 +81,7 @@ test("a manual scan starts the selected supplier's monitor job when daily monito
   assert.equal(site.run_kind, "monitor");
   assert.equal(site.phase, "linked");
   assert.equal(site.baseline_at, baseline);
-  assert.equal(site.monitor_hours, 0);
+  assert.equal(site.monitor_hours, 24);
   assert.deepEqual(site.selection, ["17"]);
   assert.deepEqual(site.issues, []);
   assert.equal(requests[0].filters.baseline_at, "eq." + baseline);
@@ -82,4 +90,35 @@ test("a manual scan starts the selected supplier's monitor job when daily monito
   assert.deepEqual(reads, [domain]);
   assert.equal(site.phase, "catalog");
   assert.equal(rows.get(otherDomain).state, "queued");
+
+  await sites.startQueuedSupplierScan(domain);
+  assert.equal(site.state, "complete");
+  assert.equal(Date.parse(site.next_monitor_at) - Date.parse(site.finished_at), 24 * 60 * 60 * 1000);
+
+  // The scheduled job clears its due date while the current scan is being processed.
+  Object.assign(site, { state: "queued", next_monitor_at: null, attempts: 0 });
+  sourceUnavailable = true;
+  for (let expectedAttempts = 1; expectedAttempts <= 2; expectedAttempts++) {
+    await sites.startQueuedSupplierScan(domain);
+    assert.equal(site.state, "queued");
+    assert.equal(site.attempts, expectedAttempts);
+    assert.equal(site.next_monitor_at, null);
+    site.lease_until = new Date(Date.now() - 1000).toISOString();
+  }
+  const start = Date.now();
+  await sites.startQueuedSupplierScan(domain);
+  assert.equal(site.state, "failed");
+  assert.equal(site.monitor_hours, 24);
+  const next = Date.parse(site.next_monitor_at);
+  assert.ok(next >= start + 24 * 60 * 60 * 1000 && next <= Date.now() + 24 * 60 * 60 * 1000);
+
+  const fresh = { domain: "new.example", state: "idle", baseline_at: null, monitor_hours: 0,
+    platform: "woo", categories: [], discovered_at: new Date(Date.now() + 60000).toISOString() };
+  rows.set(fresh.domain, fresh);
+  sourceUnavailable = false;
+  await sites.queuePull(fresh, true, [], {});
+  await sites.startQueuedSupplierScan(fresh.domain);
+  assert.equal(fresh.state, "complete");
+  assert.equal(fresh.monitor_hours, 24);
+  assert.equal(Date.parse(fresh.next_monitor_at) - Date.parse(fresh.finished_at), 24 * 60 * 60 * 1000);
 });

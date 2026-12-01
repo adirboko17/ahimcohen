@@ -10,7 +10,6 @@ import {
   queuePull,
   removeSite,
   saveMappings,
-  scheduleMonitor,
   setPercent,
   startQueuedSupplierScan,
   wakeCatalogWorker,
@@ -89,7 +88,7 @@ export async function POST(request: Request) {
       revalidateTag(supplierCategoryReviewTag);
       return Response.json(result);
     }
-    if (["monitor","pull","batch","monitor-import"].includes(String(action))) await registerCloudWorker();
+    if (["pull","batch","monitor-import"].includes(String(action))) await registerCloudWorker();
     const rawDomain = String(form.get("domain") ?? "");
     if (action === "remove" && !rawDomain.trim())
       throw new Error("חסר דומיין להסרה.");
@@ -161,12 +160,6 @@ export async function POST(request: Request) {
       const lookup = site.platform === "shopify" ? shopifyReviewImages : wooReviewImages;
       const images = current.length ? await lookup(await sourceReader(domain), domain, current) : {};
       return Response.json({ images });
-    }
-    if (action === "monitor") {
-      const raw = String(form.get("hours") ?? "");
-      if (!/^\d+$/.test(raw)) throw new Error("בחרו תדירות מעקב.");
-      await scheduleMonitor(site, Number(raw));
-      return Response.json({ message: Number(raw) ? "המעקב האוטומטי הופעל." : "המעקב הושהה." });
     }
     if (action === "monitor-now") {
       await registerCloudWorker();
