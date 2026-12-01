@@ -3,8 +3,12 @@ import { startQueuedSupplierScan, type MonitorContinuation } from "@/lib/supplie
 
 export const maxDuration = 300;
 
-export const POST = handleCallback<MonitorContinuation>(async message => {
+const consume = handleCallback<MonitorContinuation>(async message => {
   if (process.env.VERCEL_ENV !== "production" || typeof message?.domain !== "string" ||
     (message.startedAt !== null && typeof message.startedAt !== "string")) return;
   await startQueuedSupplierScan(message.domain, message.startedAt);
 });
+
+export function POST(request: Request) {
+  return consume(request);
+}
