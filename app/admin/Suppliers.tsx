@@ -77,7 +77,7 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
             pull_all: site.pull_all, index_group: site.index_group,
             platform: site.platform, indexCollections: indexCollectionTotal(site),
           } : undefined;
-          const automatic = site.run_kind === "monitor";
+          const monitorRun = site.run_kind === "monitor";
           return {
             domain: site.domain,
             card: <article className="supplier-site-card" aria-label={site.domain}>
@@ -88,12 +88,12 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
                   <small>{site.discovered_at ? site.categories.length + " קטגוריות" : "טרם נסרקו קטגוריות"}</small>
                 </div>
               </header>
-              {progress && !automatic && <PullProgress site={progress} />}
+              {progress && !monitorRun && <PullProgress site={progress} />}
               {site.last_error && <p className="supplier-site-error">{site.last_error}</p>}
               <MonitorSettings domain={site.domain} hours={site.monitor_hours} ready={!!site.baseline_at}
-                last={automatic && site.state === "complete" ? site.finished_at ?? site.last_monitor_ok : site.last_monitor_ok}
-                next={site.next_monitor_at} fullCatalog={site.pull_all} progress={automatic ? progress : undefined} />
-              {automatic && !!site.issues.length && <Link className="supplier-monitor-issues" href={supplierUrl(site.domain, "catalog")}>
+                last={monitorRun && site.state === "complete" ? site.finished_at ?? site.last_monitor_ok : site.last_monitor_ok}
+                next={site.next_monitor_at} fullCatalog={site.pull_all} busy={busy} progress={monitorRun ? progress : undefined} />
+              {monitorRun && !!site.issues.length && <Link className="supplier-monitor-issues" href={supplierUrl(site.domain, "catalog")}>
                 {site.issues.length} מוצרים דורשים בדיקה <IconFwd/>
               </Link>}
               {(site.baseline_at || counts[i] > 0 || !!stockCounts?.get(site.domain)) &&

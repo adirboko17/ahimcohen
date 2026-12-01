@@ -68,6 +68,17 @@ export async function scheduleMonitor(site: Site, hours: number) {
   }
   await updateSite(site.domain, { monitor_hours: hours });
 }
+export async function queueMonitorScan(site: Site) {
+  if (!site.baseline_at) throw new Error("יש להשלים משיכת קטלוג ראשונה לפני סריקה ידנית.");
+  const rows = await updateSite(site.domain, {
+    state: "queued", run_kind: "monitor", phase: "linked",
+    linked_cursor: "", index_group: 0, index_page: 1, source_index: {},
+    cursor_page: 1, page_count: 0, pulled: 0, pull_checked: 0, pull_total: null,
+    pull_started_at: new Date().toISOString(), pull_sampled_at: null, finished_at: null,
+    issues: [], last_error: null, attempts: 0, lease: null, lease_until: null, next_monitor_at: null,
+  }, { baseline_at: "eq." + site.baseline_at, state: "not.in.(queued,running)", select: "domain" });
+  if (!rows.length) throw new Error("כבר מתבצעת סריקה או שמצב הקטלוג השתנה. רעננו את המסך.");
+}
 export async function queuePull(site: Site, all: boolean, ids: string[], mappings: Record<string, string[]>) {
   if (!site.discovered_at || (!all && !ids.length) || ids.some((id) => !site.categories.some((c) => c.id === id)))
     throw new Error("בחרו קטגוריות תקינות למשיכה.");
@@ -287,6 +298,14 @@ async function runPage(domain: string, onStockApplied: () => void) {
       owned,
     );
     return false;
+  }
+}
+export async function startQueuedSupplierScan(domain: string) {
+  let stockApplied = false;
+  try {
+    await runPage(domain, () => { stockApplied = true; });
+  } finally {
+    if (stockApplied) revalidateTag("shop-catalog");
   }
 }
 // Each page is a durable checkpoint. Another server can resume an expired lease.

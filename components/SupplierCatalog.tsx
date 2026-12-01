@@ -176,36 +176,47 @@ function MonitorProgress({ progress }: { progress: PullStatus }) {
   </div>;
 }
 
-export function MonitorSettings({ domain, hours, ready, last, next, fullCatalog, progress }: {
+export function MonitorSettings({ domain, hours, ready, last, next, fullCatalog, busy, progress }: {
   domain: string; hours: number; ready: boolean; last: string | null; next: string | null;
-  fullCatalog: boolean; progress?: PullStatus;
+  fullCatalog: boolean; busy: boolean; progress?: PullStatus;
 }) {
   const action = useAction(domain);
-  return <section className="supplier-site-monitor" aria-label="מעקב אוטומטי">
+  const scheduled = hours > 0;
+  return <section className="supplier-site-monitor" aria-label="בדיקות ספק">
     <header className="supplier-monitor-heading">
       <span className="supplier-monitor-icon" aria-hidden="true" />
-      <h4>מעקב אוטומטי</h4>
-      <span role="status" className="supplier-monitor-state" data-state={progress ? "checking" : hours > 0 ? "active" : "off"}>
-        {progress ? "בבדיקה" : monitorFrequency(hours)}
+      <h4>בדיקות ספק</h4>
+      <span role="status" className="supplier-monitor-state" data-state={progress ? "checking" : scheduled ? "active" : "off"}>
+        {progress ? progress.state === "queued" && !progress.attempts ? "סריקה בתור" : "בבדיקה" :
+          scheduled ? `מעקב אוטומטי · ${monitorFrequency(hours)}` : "מעקב אוטומטי כבוי"}
       </span>
     </header>
     {progress ? <MonitorProgress key={progress.pull_started_at + progress.phase} progress={progress} /> :
-      hours > 0 && next ? <MonitorCountdown key={next} next={next} /> : null}
+      scheduled && ready && next ? <MonitorCountdown key={next} next={next} /> :
+        <small className="supplier-monitor-last">{!ready ? "בדיקות ספק זמינות לאחר משיכת קטלוג ראשונה." :
+          scheduled ? "מועד הבדיקה הבאה עדיין לא נקבע." : "אין בדיקה אוטומטית מתוזמנת."}</small>}
     {last && <small className="supplier-monitor-last">בדיקה אחרונה · <time dateTime={last}>{monitorDate.format(new Date(last))}</time></small>}
-    <details className="supplier-monitor-settings">
+    <div className="supplier-monitor-actions">
+      <button type="button" className="btn admin-primary" disabled={!ready || busy || action.busy}
+        onClick={() => void action.run("monitor-now")}>סרוק ידנית</button>
+      {!scheduled && ready && <form onSubmit={e => { e.preventDefault(); void action.run("monitor", new FormData(e.currentTarget)); }}>
+        <input type="hidden" name="hours" value="24" />
+        <button className="btn btn-line" disabled={action.busy}>הפעל מעקב יומי</button>
+      </form>}
+    </div>
+    {action.feedback}
+    {scheduled && <details className="supplier-monitor-settings">
       <summary>הגדרות מעקב</summary>
       <form onSubmit={e => { e.preventDefault(); void action.run("monitor", new FormData(e.currentTarget)); }}>
         <label>תדירות בדיקה
-          <select name="hours" key={hours} defaultValue={hours > 0 ? 24 : 0} disabled={!ready && !hours}>
+          <select name="hours" key={hours} defaultValue={24}>
             {monitorIntervals.map(value => <option key={value} value={value}>{monitorFrequency(value)}</option>)}
           </select>
         </label>
-        {ready || hours ? <button className="btn btn-line" disabled={action.busy}>שמור תדירות</button> :
-          <small>המעקב זמין אחרי משיכת קטלוג ראשונה.</small>}
+        <button className="btn btn-line" disabled={action.busy}>שמור תדירות</button>
         {ready && <small>מוצרים חדשים נבדקים {fullCatalog ? "בכל הקטלוג" : "בקטגוריות שנבחרו למשיכה"}</small>}
-        {action.feedback}
       </form>
-    </details>
+    </details>}
   </section>;
 }
 export function IgnoreSuggestion({domain,id}:{domain:string;id:string}) {
@@ -626,6 +637,9 @@ export function CatalogList({
   const publication = useSupplierPublicationProgress(site.domain);
   const confirmPublish = useRef<HTMLDialogElement>(null);
   const pulling = site.state === "queued" || site.state === "running";
+  const monitoring = site.monitor_hours > 0 && !!site.baseline_at;
+  const nextMonitor = monitoring && site.next_monitor_at ? Date.parse(site.next_monitor_at) : undefined;
+  const monitorRun = site.run_kind === "monitor";
   const pending = items.some((i) => ["running", "queued"].includes(i.task || ""));
   const issues = new Set(site.issues.map(issue => issue.id));
   const enabled = new Set(items
@@ -684,22 +698,26 @@ export function CatalogList({
     publishRequest.target.category ? "כל המוצרים בקטגוריה " + path(publishRequest.target.category) : "כל מוצרי הקטלוג");
   return (
     <section className="supplier-catalog">
-      <RefreshWhileBusy active={(pulling || importing || pending) && !feed.loading} />
+      <RefreshWhileBusy active={(pulling || importing || pending || monitoring) && !feed.loading}
+        interval={pulling || importing || pending ? 4000 : 60000} nextAt={nextMonitor} />
       <div className="admin-panel supplier-box catalog-overview">
         <AdminBackLink href={supplierUrl()} label="חזרה לכל האתרים" />
         <div className="catalog-identity">
           <span className="supplier-site-mark" aria-hidden="true">{site.domain.replace(/^www\./,"").charAt(0).toUpperCase()}</span>
           <div className="catalog-identity-copy">
             <h2><bdi dir="ltr">{site.domain}</bdi></h2>
-            {site.state === "complete" && <p className="catalog-complete" role="status"><IconCheck/>המשיכה הושלמה · נשמרו {site.pulled} מוצרים</p>}
-            {site.state === "failed" && <p role="status">המשיכה נעצרה · נבדקו {site.pull_checked} מוצרים</p>}
+            {site.state === "complete" && <p className="catalog-complete" role="status"><IconCheck/>{monitorRun ? "הסריקה הושלמה" : `המשיכה הושלמה · נשמרו ${site.pulled} מוצרים`}</p>}
+            {site.state === "failed" && <p role="status">{monitorRun ? "הסריקה נעצרה" : "המשיכה נעצרה"} · נבדקו {site.pull_checked} מוצרים</p>}
           </div>
           <Link className="btn btn-line" href={supplierUrl(site.domain, "setup")}>
             <IconFilter/>קטגוריות ומשיכה
           </Link>
         </div>
-        {pulling && <PullProgress site={site} />}
+        {pulling && !monitorRun && <PullProgress site={site} />}
         {site.last_error && <p role="alert">{site.last_error}</p>}
+        <MonitorSettings domain={site.domain} hours={site.monitor_hours} ready={!!site.baseline_at}
+          last={monitorRun && site.state === "complete" ? site.finished_at ?? site.last_monitor_ok : site.last_monitor_ok}
+          next={site.next_monitor_at} fullCatalog={site.pull_all} busy={pulling} progress={monitorRun && pulling ? site : undefined} />
         <div className="catalog-settings">
           {site.pull_started_at && <Link className="btn btn-line" href={supplierUrl(site.domain, "category-review")} prefetch={false}>
             בדיקת קטגוריות

@@ -6,11 +6,13 @@ import { registerCloudWorker } from "@/lib/suppliers/cloud-worker";
 import {
   discoverSite,
   getSite,
+  queueMonitorScan,
   queuePull,
   removeSite,
   saveMappings,
   scheduleMonitor,
   setPercent,
+  startQueuedSupplierScan,
   wakeCatalogWorker,
 } from "@/lib/suppliers/sites";
 import { manualCollections } from "@/lib/suppliers/shopify";
@@ -88,9 +90,11 @@ export async function POST(request: Request) {
       return Response.json(result);
     }
     if (["monitor","pull","batch","monitor-import"].includes(String(action))) await registerCloudWorker();
-    if (action === "remove" && !String(form.get("domain") ?? "").trim())
+    const rawDomain = String(form.get("domain") ?? "");
+    if (action === "remove" && !rawDomain.trim())
       throw new Error("חסר דומיין להסרה.");
-    const domain = normalizeDomain(String(form.get("domain") || "redback.co.il"));
+    if (action === "monitor-now" && !rawDomain.trim()) throw new Error("בחרו ספק לסריקה.");
+    const domain = normalizeDomain(rawDomain || "redback.co.il");
     if (action === "publication-progress") {
       const raw = form.get("items");
       const ids: unknown = raw === null ? undefined : JSON.parse(String(raw));
@@ -163,6 +167,12 @@ export async function POST(request: Request) {
       if (!/^\d+$/.test(raw)) throw new Error("בחרו תדירות מעקב.");
       await scheduleMonitor(site, Number(raw));
       return Response.json({ message: Number(raw) ? "המעקב האוטומטי הופעל." : "המעקב הושהה." });
+    }
+    if (action === "monitor-now") {
+      await registerCloudWorker();
+      await queueMonitorScan(site);
+      after(() => startQueuedSupplierScan(site.domain));
+      return Response.json({ message: "הסריקה הידנית נשלחה להפעלה. ההתקדמות תופיע כאן." }, { status: 202 });
     }
     if (action === "pull" || action === "map") {
       const entries: unknown = JSON.parse(String(form.get("mappings") || "{}"));
