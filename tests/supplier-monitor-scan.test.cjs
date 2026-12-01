@@ -14,7 +14,13 @@ function load(file, dependencies) {
   return exports;
 }
 
-test("supplier scans advance through multiple batches, resume after the work window, and renew daily monitoring", async t => {
+test("supplier scans queue the current checkpoint, resume immediately, and renew daily monitoring", async t => {
+  const previousEnvironment = process.env.VERCEL_ENV;
+  process.env.VERCEL_ENV = "production";
+  t.after(() => {
+    if (previousEnvironment === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = previousEnvironment;
+  });
   const domain = "supplier.example";
   const baseline = "2026-11-30T12:00:00.000Z";
   const otherDomain = "other.example";
@@ -26,6 +32,7 @@ test("supplier scans advance through multiple batches, resume after the work win
   const requests = [];
   const reads = [];
   const refreshed = [];
+  const continuations = [];
   const linkedIds = Array.from({ length: 13 }, (_, index) => String(index + 1).padStart(2, "0"));
   const wallClock = Date.now;
   let elapsed = 0;
@@ -34,6 +41,8 @@ test("supplier scans advance through multiple batches, resume after the work win
   let sourceUnavailable = false;
   const sites = load("lib/suppliers/sites.ts", {
     "./catalog-model": { catalogPageSize: 12, descendants: selection => selection },
+    "@/lib/shopify/config": { shopDomain: () => "shop.example" },
+    "@vercel/queue": { send: async (...args) => continuations.push(args) },
     "./import-queue": { processNextImport: async () => {} },
     "./public-source": { sourceReader: async () => {
       if (sourceUnavailable) throw new Error("Supplier unavailable");
@@ -61,7 +70,11 @@ test("supplier scans advance through multiple batches, resume after the work win
         }
         const row = rows.get(filters.domain.slice(3));
         if (!row) return [];
-        if (method === "GET") return [{ ...row }];
+        if (method === "GET") {
+          if (filters.state === "eq.queued" && (row.state !== "queued" || row.lease_until !== null ||
+            filters.run_kind !== "eq." + row.run_kind || filters.pull_started_at !== "eq." + row.pull_started_at)) return [];
+          return [{ ...row }];
+        }
         requests.push({ filters, update });
         const busy = row.state === "queued" || row.state === "running";
         if (filters.state === "not.in.(queued,running)" && busy) return [];
@@ -114,6 +127,7 @@ test("supplier scans advance through multiple batches, resume after the work win
   assert.equal(rows.get(otherDomain).state, "queued");
   assert.equal(site.state, "complete");
   assert.equal(Date.parse(site.next_monitor_at) - Date.parse(site.finished_at), 24 * 60 * 60 * 1000);
+  assert.equal(continuations.length, 0);
 
   rows.delete(otherDomain);
   Object.assign(site, { state: "queued", phase: "linked", linked_cursor: "", next_monitor_at: null, attempts: 0 });
@@ -125,10 +139,22 @@ test("supplier scans advance through multiple batches, resume after the work win
   assert.equal(site.linked_cursor, "04");
   assert.ok(site.pull_sampled_at);
   assert.deepEqual(refreshed, linkedIds.slice(0, 4));
+  assert.equal(continuations.length, 1);
+  const [topic, continuation, options] = continuations[0];
+  const config = JSON.parse(fs.readFileSync(path.join(__dirname, "../vercel.json"), "utf8"));
+  const workerRoute = "app/api/queues/supplier-monitor/route.ts";
+  assert.equal(topic, config.functions[workerRoute].experimentalTriggers[0].topic);
+  assert.deepEqual(continuation, { domain, startedAt: site.pull_started_at });
+  assert.match(options.idempotencyKey, /^[a-f0-9]{64}$/);
 
   slow = false;
   elapsed = 0;
-  await sites.processCatalogJobs();
+  const { POST: deliverContinuation } = load(workerRoute, {
+    "@/lib/suppliers/sites": sites, "@vercel/queue": { handleCallback: callback => callback },
+  });
+  await deliverContinuation({ domain, startedAt: "2026-01-01T00:00:00.000Z" });
+  assert.deepEqual(refreshed, linkedIds.slice(0, 4));
+  await deliverContinuation(continuation);
   assert.equal(site.state, "complete");
   assert.deepEqual(refreshed, linkedIds);
 
@@ -158,4 +184,5 @@ test("supplier scans advance through multiple batches, resume after the work win
   assert.equal(fresh.state, "complete");
   assert.equal(fresh.monitor_hours, 24);
   assert.equal(Date.parse(fresh.next_monitor_at) - Date.parse(fresh.finished_at), 24 * 60 * 60 * 1000);
+  assert.equal(continuations.length, 1);
 });

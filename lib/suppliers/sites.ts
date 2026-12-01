@@ -1,6 +1,6 @@
 import "server-only";
 import { processNextImport } from "./import-queue";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { revalidateTag } from "next/cache";
 import { shopDomain } from "@/lib/shopify/config";
 import { catalogPageSize, descendants, type Site } from "./catalog-model";
@@ -14,6 +14,7 @@ const dailyMonitorHours = 24;
 const nextDailyMonitorAt = (now: number) => new Date(now + dailyMonitorHours * 60 * 60 * 1000).toISOString();
 const monitorWorkWindowMs = 45_000;
 const maxMonitorRounds = 12;
+const monitorContinuationTopic = "supplier-monitor-continue";
 // The staging index is only needed by the worker. Keep it out of admin responses and client props.
 const publicColumns = "domain,removed_at,platform,currency,monitor_hours,next_monitor_at,last_monitor_ok,baseline_at,run_kind,phase,linked_cursor,index_group,index_page,categories,mappings,selection,pull_all,percent,state,cursor_page,page_count,pulled,pull_started_at,pull_sampled_at,pull_checked,pull_total,issues,last_error,discovered_at,finished_at,lease_until,attempts";
 const where = (domain: string) => ({ ...shopFilter(), domain: "eq." + domain, removed_at: "is.null" });
@@ -321,18 +322,42 @@ async function processScanBatches(jobs: CatalogJob[]) {
     let roundJobs = jobs;
     for (let round = 0; roundJobs.length && round < maxMonitorRounds; round++) {
       const more: CatalogJob[] = [];
-      for (const job of roundJobs) {
-        if (round > 0 && Date.now() >= deadline) return;
+      for (const [index, job] of roundJobs.entries()) {
+        if (round > 0 && Date.now() >= deadline) return [...more, ...roundJobs.slice(index)];
         if (await runPage(job, () => { stockApplied = true; }) && job.run_kind === "monitor") more.push(job);
       }
       roundJobs = more;
     }
+    return roundJobs;
   } finally {
     if (stockApplied) revalidateTag("shop-catalog");
   }
 }
-export function startQueuedSupplierScan(domain: string, startedAt: string) {
-  return processScanBatches([{ domain, run_kind: "monitor", pull_started_at: startedAt }]);
+export type MonitorContinuation = { domain: string; startedAt: string | null };
+async function enqueueMonitorContinuations(jobs: CatalogJob[]) {
+  if (process.env.VERCEL_ENV !== "production") return;
+  await Promise.all(jobs.map(async job => {
+    try {
+      const [site] = await supplierRequest<Pick<Site,
+        "pull_started_at" | "phase" | "linked_cursor" | "cursor_page" | "index_group" | "index_page">>(sitesTable, "GET", {
+        ...where(job.domain), run_kind: "eq.monitor", state: "eq.queued", lease_until: "is.null",
+        pull_started_at: job.pull_started_at ? "eq." + job.pull_started_at : "is.null",
+        select: "pull_started_at,phase,linked_cursor,cursor_page,index_group,index_page",
+      });
+      if (!site) return;
+      const message: MonitorContinuation = { domain: job.domain, startedAt: site.pull_started_at };
+      const key = createHash("sha256").update(JSON.stringify([shopDomain(), message, site.phase, site.linked_cursor,
+        site.cursor_page, site.index_group, site.index_page])).digest("hex");
+      const { send } = await import("@vercel/queue");
+      await send(monitorContinuationTopic, message, { idempotencyKey: key, retentionSeconds: 3600 });
+    } catch (error) {
+      // The existing scheduled wake can claim the saved checkpoint if publishing fails.
+      console.error("Could not enqueue supplier monitor continuation", job.domain, message(error));
+    }
+  }));
+}
+export async function startQueuedSupplierScan(domain: string, startedAt: string | null) {
+  await enqueueMonitorContinuations(await processScanBatches([{ domain, run_kind: "monitor", pull_started_at: startedAt }]));
 }
 // Each page is a durable checkpoint. Another server can resume an expired lease.
 export async function processCatalogJobs() {
@@ -345,7 +370,7 @@ export async function processCatalogJobs() {
     order: "domain",
   });
   await processNextImport();
-  await processScanBatches(due);
+  await enqueueMonitorContinuations(await processScanBatches(due));
 }
 let active: Promise<void> | undefined;
 export function wakeCatalogWorker() {
