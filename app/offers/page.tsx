@@ -4,7 +4,7 @@ import { readAdminStore } from "@/lib/admin/storage";
 import { CatalogSeed } from "@/lib/catalog-context";
 import { catalogSelectors } from "@/lib/catalog-seeds";
 import { catalogSeed } from "@/lib/storefront-catalog-data";
-import { storefrontOfferSettings } from "@/lib/storefront-offers";
+import { offersPageSettings } from "@/lib/storefront-offers";
 import { storefrontCanonical } from "@/lib/storefront-seo";
 
 export const metadata: Metadata = {
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const settings = storefrontOfferSettings(await readAdminStore());
+  const settings = offersPageSettings(await readAdminStore());
   return <CatalogSeed catalog={await catalogSeed(catalogSelectors.offers(settings))}>
     <QuantityOffersView showProductDiscounts {...settings} />
   </CatalogSeed>;

@@ -1,11 +1,28 @@
 import { bundleCartProductId, publishedQuantityBundles, publishedQuantityOffers, visibleQuantityOffers,
   type AdminStore, type FeaturedQuantityBundle, type PublishedQuantityOffer } from "./admin/models";
-import { isProductSoldOut, type Product } from "./catalog";
+import { isProductSoldOut, productSubcategories, type Product } from "./catalog";
 import { managedQuantityOffer, quantityOffer, type QuantityOffer } from "./quantity-offers";
+
+export type OfferPagePromotion = {
+  unit: "percent" | "fixed";
+  amount: number;
+  scope: "all" | "product" | "category";
+  productId: string;
+  category: string;
+  excludeBundles: boolean;
+  excludeSale: boolean;
+  automatic?: boolean;
+  label: string;
+  code?: string;
+};
 
 export type OfferSettings = {
   managedOffers?: readonly PublishedQuantityOffer[];
   featuredBundles?: readonly FeaturedQuantityBundle[];
+  offerPagePromotions?: readonly OfferPagePromotion[];
+  hiddenOfferProductIds?: readonly string[];
+  offerBundleIds?: readonly string[];
+  ownedAutomaticProductIds?: readonly string[];
 };
 
 export type StorefrontOffer = {
@@ -28,6 +45,66 @@ export function storefrontOfferSettings(store: AdminStore): OfferSettings {
   };
 }
 
+export function offersPageSettings(store: AdminStore): OfferSettings {
+  const hidden = new Set<string>();
+  for (const campaign of store.saleCampaigns ?? []) {
+    if (campaign.showOnOffers === false) {
+      for (const variant of campaign.variants) hidden.add(variant.productId);
+    }
+  }
+  const offerPagePromotions = (store.priceOffers ?? []).flatMap((offer): OfferPagePromotion[] => offer.active && offer.showOnOffers ? [{
+    unit: offer.unit, amount: offer.amount, scope: offer.scope, productId: offer.productId, category: offer.category,
+    excludeBundles: offer.excludeBundles, excludeSale: offer.excludeSale, automatic: offer.automatic, label: offer.label,
+    ...(offer.code ? { code: offer.code } : {}),
+  }] : []);
+  return {
+    ...storefrontOfferSettings(store),
+    offerPagePromotions,
+    hiddenOfferProductIds: [...hidden],
+    offerBundleIds: store.bundles.flatMap(bundle => bundle.bundleProductId ? [bundle.bundleProductId] : []),
+    ownedAutomaticProductIds: store.automaticDiscountProductIds ?? [],
+  };
+}
+
+function offerPrice(price: number, unit: "percent" | "fixed", amount: number) {
+  if (!(price > 0) || !(amount > 0)) return price;
+  const next = unit === "percent" ? Math.round(price * (100 - amount)) / 100 : Math.round((price - amount) * 100) / 100;
+  return next > 0 && next < price ? next : price;
+}
+
+function inCategory(product: Product, path: string) {
+  let parsed: unknown;
+  try { parsed = JSON.parse(path); } catch { return false; }
+  if (!Array.isArray(parsed) || parsed.length !== 2 || typeof parsed[0] !== "string" || typeof parsed[1] !== "string") return false;
+  const [parentId, sub] = parsed;
+  const categories = product.cats?.length ? product.cats : [product.cat];
+  if (!categories.includes(parentId)) return false;
+  return !sub || productSubcategories(product, parentId).includes(sub);
+}
+
+function promotionCovers(product: Product, promo: OfferPagePromotion, bundleIds: ReadonlySet<string>) {
+  if (product.bundleSourceId) return false;
+  if (promo.excludeBundles && bundleIds.has(product.id)) return false;
+  if (promo.excludeSale && product.was != null && product.was > product.price) return false;
+  if (promo.scope === "product") return product.id === promo.productId;
+  if (promo.scope === "category") return inCategory(product, promo.category);
+  return promo.scope === "all";
+}
+
+function listedDeal(product: Product, promotions: readonly OfferPagePromotion[], bundleIds: ReadonlySet<string>, owned: ReadonlySet<string>) {
+  const keepsOwnDiscount = owned.has(product.id) || promotions.some(promo => promo.automatic && promo.scope === "product" && promo.productId === product.id);
+  let best: { price: number; regular: number; label: string } | undefined;
+  for (const promo of promotions) {
+    if (keepsOwnDiscount && promo.scope !== "product") continue;
+    if (!promotionCovers(product, promo, bundleIds)) continue;
+    const next = offerPrice(product.price, promo.unit, promo.amount);
+    const regular = product.was != null && product.was > product.price ? product.was : product.price;
+    if (!(next < regular) || (best && next >= best.price)) continue;
+    best = { price: next, regular, label: promo.code ? `קופון ${promo.code}` : promo.label };
+  }
+  return best;
+}
+
 function purchasableBundle(source: Product, pack: Product) {
   const sourceStock = new Set(source.choices?.filter(choice => choice.available).map(choice => choice.id));
   return !pack.choices?.length || pack.choices.some(choice => choice.available && (!choice.sourceVariantId || sourceStock.has(choice.sourceVariantId)));
@@ -36,8 +113,9 @@ function purchasableBundle(source: Product, pack: Product) {
 export function storefrontOffers(
   products: Product[],
   findProduct: (id: string) => Product | undefined = (id) => products.find(product => product.id === id),
-  { managedOffers = [], featuredBundles = [] }: OfferSettings = {},
+  settings: OfferSettings = {},
 ) {
+  const { managedOffers = [], featuredBundles = [] } = settings;
   const bundles: (StorefrontOffer & { bundle: QuantityOffer })[] = [];
   const seen = new Set<string>();
   const addBundle = (product: Product, offer: QuantityOffer | null, query: string, linkedProductId?: string) => {
@@ -64,10 +142,15 @@ export function storefrontOffers(
   }
 
   const discounted: StorefrontOffer[] = [];
+  const hidden = new Set(settings.hiddenOfferProductIds ?? []);
+  const listed = settings.offerPagePromotions ?? [];
+  const bundleIds = new Set(settings.offerBundleIds ?? []);
+  const owned = new Set(settings.ownedAutomaticProductIds ?? []);
   for (const product of products) {
     if (product.bundleSourceId || isProductSoldOut(product)) continue;
     const offer = quantityOffer(product);
     addBundle(product, offer, "quantity-offer=1");
+    if (hidden.has(product.id)) continue;
     const { saleVariant } = product;
     const price = saleVariant?.price ?? product.price;
     const regular = saleVariant?.regular ?? product.was;
@@ -78,6 +161,16 @@ export function storefrontOffers(
     if (saleVariant?.size) query.set("size", saleVariant.size);
     const href = `/p/${encodeURIComponent(product.id)}${query.size ? `?${query}` : ""}`;
     discounted.push({ product, title: product.name, href, price, regular, saleVariant });
+  }
+  const listedIds = new Set(discounted.map(offer => offer.product.id));
+  for (const product of products) {
+    if (!listed.length || product.bundleSourceId || isProductSoldOut(product) || hidden.has(product.id) || listedIds.has(product.id)) continue;
+    const deal = listedDeal(product, listed, bundleIds, owned);
+    if (!deal) continue;
+    discounted.push({
+      product: deal.label ? { ...product, promoLabel: deal.label } : product,
+      title: product.name, href: `/p/${encodeURIComponent(product.id)}`, price: deal.price, regular: deal.regular,
+    });
   }
   // Keep every tier's own price and product-page selection on one card.
   const byProduct = new Map<string, typeof bundles>();

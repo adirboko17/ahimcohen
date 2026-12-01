@@ -5,10 +5,8 @@ import { IconFwd } from "@/components/icons";
 import { SupplierPreview } from "@/components/SupplierPreview";
 import { SupplierMonitorReports } from "@/components/SupplierMonitorReports";
 import { AddSupplier, CatalogList, CategorySetup, PullProgress, RefreshWhileBusy, RemoveSupplier } from "@/components/SupplierCatalog";
-import { shopDomain } from "@/lib/shopify/config";
-import { countLinkedProgress, getPreview, pendingCount, previews } from "@/lib/suppliers/storage";
+import { countLinkedProgress, pendingCount, previews } from "@/lib/suppliers/storage";
 import { MonitorSettings, IgnoreSuggestion } from "@/components/SupplierCatalog";
-import { publicationStates } from "@/lib/suppliers/publication";
 import { load } from "cheerio";
 import { getSite, listSites } from "@/lib/suppliers/sites";
 import {
@@ -16,18 +14,14 @@ import {
   supplierUrl,
   type Site,
 } from "@/lib/suppliers/catalog-model";
-import { prices, readCatalogBatch } from "@/lib/suppliers/catalog-batch";
+import { readCatalogBatch } from "@/lib/suppliers/catalog-batch";
 import { hasActiveImports } from "@/lib/suppliers/import-queue";
 import { stockUpdateCounts } from "@/lib/suppliers/monitor-report";
 import { SupplierCategoryReview } from "./SupplierCategoryReview";
-import { detectSupplierBrand, supplierBrandName } from "@/lib/suppliers/brand";
 import { readSupplierDefaultBrand } from "@/lib/suppliers/brand-settings";
 import { readLocatedCatalogBatch } from "@/lib/suppliers/located-catalog";
-import { supplierCollectionMemberships } from "@/lib/suppliers/shopify";
 import { readSupplierReviewCollections } from "@/lib/suppliers/category-review-cache";
-import { suggestedProductCategoryIds } from "@/lib/suppliers/category-review";
-import { outdoorFootwear } from "@/lib/category-placement";
-import { isOutdoorFootwear, outdoorFootwearCollection } from "@/lib/suppliers/category-matching";
+import { readSupplierProductCard } from "@/lib/suppliers/product-card";
 
 type Params = { site?: string; view?: string; cat?: string; page?: string; item?: string; status?: string };
 async function monitorDisplay(site: Site): Promise<Site> {
@@ -127,7 +121,7 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
     );
   }
   const [site, defaultBrand] = await Promise.all([
-    getSite(domain), view === "category-review" || view === "review" || view === "setup" ? "" : readSupplierDefaultBrand(domain),
+    getSite(domain), view === "category-review" || view === "review" || view === "setup" || view === "product" ? "" : readSupplierDefaultBrand(domain),
   ]);
   const heading = <h2><bdi>{site.domain}</bdi></h2>;
   const importedOnly = status === "imported";
@@ -163,16 +157,7 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
     );
   }
   if (view === "product" && item && /^\d+$/.test(item)) {
-    const [row, collections] = await Promise.all([getPreview(domain, item), readSupplierReviewCollections()]);
-    if (!row) throw new Error("המוצר לא נמצא בקטלוג הספק.");
-    if (row.review_state === "ignored") throw new Error("המוצר הוסר מהייבוא.");
-    const gid = row.shopify_product_id;
-    const [[state], memberships] = gid ? await Promise.all([publicationStates([gid]), supplierCollectionMemberships([gid])]) : [[], undefined];
-    const storedBrand = supplierBrandName(state?.vendor ?? row.draft_snapshot?.brand);
-    const selected = gid ? memberships?.get(gid) ?? row.collection_ids :
-      row.collection_ids.length ? row.collection_ids : suggestedProductCategoryIds(row.snapshot, row.category_ids, site, collections);
-    const outdoor = isOutdoorFootwear(row.snapshot);
-    const needsOutdoorReview = outdoor && !selected.includes(outdoorFootwearCollection(collections) ?? "");
+    const card = await readSupplierProductCard(domain, item);
     return (
       <>
         <div className="admin-section-heading">
@@ -185,27 +170,7 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
           </div>
           {heading}
         </div>
-        <SupplierPreview
-          key={domain + item}
-          id={item}
-          domain={domain}
-          row={{
-            snapshot: row.snapshot,
-            revision: row.revision,
-            scanned_at: row.scanned_at,
-          }}
-          brand={gid ? { name: storedBrand, evidence: storedBrand ? "source" : "missing" } : detectSupplierBrand(row.snapshot, defaultBrand)}
-          selected={selected}
-          proposedCategory={needsOutdoorReview ? outdoorFootwear : undefined}
-          collections={gid ? collections : collections.filter(collection => collection.manual)}
-          shopifyUrl={gid ? `https://${shopDomain()}/admin/products/${gid.split("/").pop()}` : undefined}
-          canPublish={!gid || !!state && ["ACTIVE", "DRAFT"].includes(state.status) && !(state.status === "ACTIVE" && state.onSite)}
-          siteUrl={
-            state?.status === "ACTIVE" && state.onSite ? "/p/" + encodeURIComponent(state.handle) : undefined
-          }
-          scanError={row.scan_error}
-          finalPrices={Object.fromEntries(prices(row, site).map((v) => [v.id, v.price]))}
-        />
+        <SupplierPreview key={domain + item} {...card} />
       </>
     );
   }

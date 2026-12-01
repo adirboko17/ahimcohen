@@ -9,6 +9,7 @@ export type PromotionTarget =
   | { scope: "category"; label: string; path: string; collectionIds: string[] };
 
 export const legacyBundleTag = "ahimdiscountbundle";
+export const ownDiscountTag = "ahim-own-discount";
 const collectionPrefix = "ahim-promotion-eligibility-";
 const collectionHandlePattern = /^ahim-promotion-eligibility-[a-f0-9]{24}$/;
 const metafield = { namespace: "ahim_admin", key: "promotion_eligibility" };
@@ -73,6 +74,21 @@ export async function updatePromotionTags(ids: string[], tag: string, operation:
   }
 }
 
+export async function syncTaggedProducts(tag: string, ids: string[]) {
+  const wanted = new Set(ids);
+  const tagged = await readProducts(async after => {
+    const response = await adminGraphQL<{ products: ProductPage }>(
+      `query TaggedPromotionProducts($query: String!, $after: String) {
+        products(first: 250, after: $after, query: $query) { ${productFields} }
+      }`, { query: `tag:${tag}`, after });
+    return response.products;
+  });
+  const present = [...tagged.values()].filter(product => product.tags.includes(tag));
+  const known = new Set(present.map(product => product.id));
+  await updatePromotionTags(present.filter(product => !wanted.has(product.id)).map(product => product.id), tag, "tagsRemove");
+  await updatePromotionTags(ids.filter(id => !known.has(id)), tag, "tagsAdd");
+}
+
 export async function syncPromotionCategory(path: string, collectionIds: string[]) {
   const tag = categoryEligibilityTag(path);
   const current = new Map<string, Product>();
@@ -109,9 +125,9 @@ export async function findPromotionEligibility(handle: string) {
   return collectionByIdentifier;
 }
 
-export async function ensurePromotionEligibility(target: PromotionTarget, excludeBundles: boolean, excludeSale: boolean) {
+export async function ensurePromotionEligibility(target: PromotionTarget, excludeBundles: boolean, excludeSale: boolean, excludeOwned = false) {
   const scopeKey = target.scope === "product" ? target.productId : target.scope === "category" ? target.path : "";
-  const signature = digest(JSON.stringify([target.scope, scopeKey, excludeBundles, excludeSale]));
+  const signature = digest(JSON.stringify([target.scope, scopeKey, excludeBundles, excludeSale, excludeOwned]));
   const handle = collectionPrefix + signature;
   const existing = await findPromotionEligibility(handle);
   if (existing && existing.metadata?.jsonValue.signature !== signature) {
@@ -129,6 +145,7 @@ export async function ensurePromotionEligibility(target: PromotionTarget, exclud
     ...(excludeBundles ? ["bundle", legacyBundleTag].map(value =>
       ({ productTag: { relation: "NOT_TAGGED_WITH", values: [value], matchType: "ANY" } })) : []),
     ...(excludeSale ? [{ variantCompareAtPrice: { relation: "IS_NOT_SET" } }] : []),
+    ...(excludeOwned ? [{ productTag: { relation: "NOT_TAGGED_WITH", values: [ownDiscountTag], matchType: "ANY" } }] : []),
   ];
   const input = {
     handle,

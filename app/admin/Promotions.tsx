@@ -29,6 +29,7 @@ export async function Promotions({ create, editId, cursor }: { create: boolean; 
   }
   const store = await readAdminStore();
   const displayed = new Map((store.priceOffers ?? []).filter(offer => offer.active && offer.showPrice).map(offer => [offer.id, offer.label]));
+  const onOffersPage = new Set((store.priceOffers ?? []).filter(offer => offer.active && offer.showOnOffers).map(offer => offer.id));
   const campaigns = cursor ? [] : store.saleCampaigns ?? [];
   let rows: Awaited<ReturnType<typeof readPromotions>>["rows"] = [];
   let next: string | null = null;
@@ -54,6 +55,7 @@ export async function Promotions({ create, editId, cursor }: { create: boolean; 
               <strong>{campaign.title}</strong>
               <small>מחירי מבצע · {saleLabel(campaign.amount, campaign.unit, campaign.scope)}</small>
               {campaign.label && <small>תווית: {campaign.label}</small>}
+              {campaign.showOnOffers === true && <small>מוצג בעמוד המבצעים</small>}
             </div>
             <span className="admin-status" data-active="true">פעיל</span>
           </div>
@@ -65,6 +67,7 @@ export async function Promotions({ create, editId, cursor }: { create: boolean; 
               <strong>{row.title}</strong>
               <small>{row.code ? <>קופון <bdi dir="ltr">{row.code}</bdi></> : "הנחה אוטומטית"}</small>
               {displayed.has(row.id) && <small>מוצג בעמודי מוצר{displayed.get(row.id) ? ` · ${displayed.get(row.id)}` : ""}</small>}
+              {onOffersPage.has(row.id) && <small>מוצג בעמוד המבצעים</small>}
               {row.description && <small>{row.description}</small>}
               {row.excludeBundles && <small>מחריג באנדלים ומארזי כמות</small>}
               {row.excludeSale && <small>מחריג פריטים במחיר מבצע</small>}

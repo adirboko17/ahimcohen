@@ -105,10 +105,10 @@ function OffersCatalog({ offers }: { offers: ProductPromotion[] }) {
   </>;
 }
 
-export function QuantityOffersView({ showProductDiscounts = false, managedOffers, featuredBundles }: OfferSettings & { showProductDiscounts?: boolean }) {
+export function QuantityOffersView({ showProductDiscounts = false, ...settings }: OfferSettings & { showProductDiscounts?: boolean }) {
   const { products, product: findProduct } = useCatalog();
-  const { discounted, bundles } = useMemo(() => storefrontOffers(products, findProduct, { managedOffers, featuredBundles }),
-    [products, findProduct, managedOffers, featuredBundles]);
+  const { discounted, bundles } = useMemo(() => storefrontOffers(products, findProduct, settings),
+    [products, findProduct, settings]);
   const title = showProductDiscounts ? "המבצעים שלנו" : "מבצעי כמות";
   return <main className="quantity-page wrap">
     <div className="crumbs"><Link href="/">בית</Link><span>/</span><span className="now">{title}</span></div>

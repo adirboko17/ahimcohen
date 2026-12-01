@@ -3,7 +3,7 @@ import { cache } from "react";
 import { adminGraphQL } from "@/lib/shopify/admin-bundles";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
 import { supplierStorefrontCollections } from "@/lib/suppliers/storefront-collections";
-import { ensurePromotionEligibility, findPromotionEligibility, legacyBundleTag, syncPromotionCategory, updatePromotionTags, type PromotionTarget } from "./promotion-eligibility";
+import { ensurePromotionEligibility, findPromotionEligibility, legacyBundleTag, ownDiscountTag, syncPromotionCategory, syncTaggedProducts, updatePromotionTags, type PromotionTarget } from "./promotion-eligibility";
 import type { PriceOffer } from "./models";
 import { changeAdminStore, readAdminStore } from "./storage";
 
@@ -42,7 +42,7 @@ type ItemSelection = { all: boolean; products: string[]; collections: { id: stri
 export type PromotionDraft = {
   id: string; title: string; method: "code" | "automatic"; code: string; unit: "percent" | "fixed"; amount: string;
   scope: "all" | "product" | "category"; productId: string; category: string;
-  excludeBundles: boolean; excludeSale: boolean; ended: boolean; showPrice: boolean; label: string;
+  excludeBundles: boolean; excludeSale: boolean; ended: boolean; showPrice: boolean; showOnOffers: boolean; label: string;
 };
 const eligibilityHandle = /^ahim-promotion-eligibility-[a-f0-9]{24}$/;
 const submissionTag = /^ahim-promotion-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -125,16 +125,56 @@ function checkResult(result: Result) {
   }
 }
 
-async function readDiscounts(query: string, first: number, after: string | null = null) {
+async function readDiscounts(query: string, first: number, after: string | null = null, details = false) {
   const { discountNodes } = await adminGraphQL<{
     discountNodes: { nodes: DiscountNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
   }>(`query AdminPromotions($query: String!, $first: Int!, $after: String) {
     discountNodes(first: $first, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {
-      nodes { ${discountSelection(false)} }
+      nodes { ${discountSelection(details)} }
       pageInfo { hasNextPage endCursor }
     }
   }`, { query, first, after });
   return discountNodes;
+}
+
+async function ownedAutomaticProductIds(skipId?: string) {
+  const ids = new Set<string>();
+  let after: string | null = null;
+  for (;;) {
+    const { nodes, pageInfo } = await readDiscounts(`tag:${tag}`, 50, after, true);
+    for (const node of nodes) {
+      if (node.id === skipId) continue;
+      const { discount } = node;
+      if (discount.__typename !== "DiscountAutomaticBasic" || !["ACTIVE", "SCHEDULED"].includes(discount.status) || !discount.tags?.includes(tag)) continue;
+      const items = discount.customerGets?.items;
+      if (!items || items.allItems || items.__typename === "AllDiscountItems") continue;
+      const products = items.products?.nodes ?? [];
+      const collections = items.collections?.nodes ?? [];
+      if (products.length === 1 && !collections.length && productId.test(products[0].id)) {
+        ids.add(products[0].id);
+        continue;
+      }
+      const handle = collections.length === 1 && !products.length ? collections[0].handle : "";
+      if (!eligibilityHandle.test(handle)) continue;
+      const owned = (await findPromotionEligibility(handle))?.metadata?.jsonValue.productId;
+      if (owned && productId.test(owned)) ids.add(owned);
+    }
+    if (!pageInfo.hasNextPage) break;
+    if (!pageInfo.endCursor || pageInfo.endCursor === after) throw new InvalidPromotion("לא הצלחנו לקרוא את כל ההנחות האוטומטיות. נסו שוב.");
+    after = pageInfo.endCursor;
+  }
+  return [...ids];
+}
+
+async function syncOwnDiscountTags(skipId?: string, includeIds: string[] = []) {
+  const shopifyIds = [...new Set([...(await ownedAutomaticProductIds(skipId)), ...includeIds])];
+  await syncTaggedProducts(ownDiscountTag, shopifyIds);
+  const { products } = await loadShopCatalog();
+  const wanted = new Set(shopifyIds);
+  const catalogIds = products.flatMap(product => product.shopifyProductId && wanted.has(product.shopifyProductId) ? [product.id] : []).sort();
+  await changeAdminStore(store => {
+    store.automaticDiscountProductIds = catalogIds;
+  });
 }
 
 export async function readPromotions(after?: string) {
@@ -201,9 +241,10 @@ function discountTags(base: string[], eligibility: { handle: string } | null, ta
   const tags = [...base];
   if (!eligibility) return tags;
   // Shopify allows up to five tags on an automatic discount.
-  const exclusionTag = excludeBundles && excludeSale ? excludeBundlesAndSaleTag
-    : excludeBundles ? excludeBundlesTag : excludeSaleTag;
-  tags.push(eligibility.handle, exclusionTag);
+  tags.push(eligibility.handle);
+  if (excludeBundles || excludeSale) {
+    tags.push(excludeBundles && excludeSale ? excludeBundlesAndSaleTag : excludeBundles ? excludeBundlesTag : excludeSaleTag);
+  }
   if (target.scope === "category") tags.push(categoryScopeTag);
   return tags;
 }
@@ -221,8 +262,10 @@ export async function createPromotion(form: FormData) {
   if (previous.nodes.some(node => node.discount.tags?.includes(savedTag))) return;
 
   const target = await readTarget(form);
-  const restricted = offer.excludeBundles || offer.excludeSale;
-  const eligibility = restricted ? await prepareEligibility(target, offer.excludeBundles, offer.excludeSale) : null;
+  const excludeOwned = target.scope === "all";
+  if (excludeOwned) await syncOwnDiscountTags();
+  const eligibility = excludeOwned || offer.excludeBundles || offer.excludeSale
+    ? await prepareEligibility(target, offer.excludeBundles, offer.excludeSale, excludeOwned) : null;
   const tags = discountTags([tag, savedTag], eligibility, target, offer.excludeBundles, offer.excludeSale);
   const common = {
     // Shopify updates variant membership asynchronously after a collection or its scope changes.
@@ -237,9 +280,10 @@ export async function createPromotion(form: FormData) {
   const id = await submitPromotion(offer.method, { ...common, customerGets: { items, value: discountValue(offer.unit, offer.amount) } });
   const display = displayedOffer(id, form, offer, target, true);
   if (display) await syncDisplayedOffer(id, display);
+  if (offer.method === "automatic" && target.scope === "product") await syncOwnDiscountTags(undefined, [target.productId]);
 }
 
-async function prepareEligibility(target: PromotionTarget, excludeBundles: boolean, excludeSale: boolean) {
+async function prepareEligibility(target: PromotionTarget, excludeBundles: boolean, excludeSale: boolean, excludeOwned: boolean) {
   if (excludeBundles) {
     const { bundles } = await readAdminStore();
     const linked = new Set(bundles.flatMap(bundle => bundle.bundleProductId ? [bundle.bundleProductId] : []));
@@ -249,7 +293,7 @@ async function prepareEligibility(target: PromotionTarget, excludeBundles: boole
         legacyBundleTag, "tagsAdd");
     }
   }
-  return ensurePromotionEligibility(target, excludeBundles, excludeSale);
+  return ensurePromotionEligibility(target, excludeBundles, excludeSale, excludeOwned);
 }
 
 async function submitPromotion(method: "code" | "automatic", discount: Record<string, unknown>) {
@@ -265,17 +309,20 @@ async function submitPromotion(method: "code" | "automatic", discount: Record<st
   return result.saved.id;
 }
 
-function displayedOffer(id: string, form: FormData, offer: { method: "code" | "automatic"; unit: "percent" | "fixed"; amount: number; excludeBundles: boolean; excludeSale: boolean }, target: PromotionTarget, active: boolean) {
-  if (form.get("showOnProducts") !== "on") return null;
+function displayedOffer(id: string, form: FormData, offer: { method: "code" | "automatic"; code?: string; unit: "percent" | "fixed"; amount: number; excludeBundles: boolean; excludeSale: boolean }, target: PromotionTarget, active: boolean) {
+  const showPrice = form.get("showOnProducts") === "on";
+  const showOnOffers = form.get("showOnOffers") === "on";
+  if (!showPrice && !showOnOffers) return null;
   const labelValue = form.get("offerLabel");
   const label = typeof labelValue === "string" ? labelValue.trim() : "";
-  if (!label || label.length > 60) throw new InvalidPromotion(label ? "טקסט התווית יכול להכיל עד 60 תווים." : "הזינו את טקסט התווית שתופיע על המוצרים.");
+  if (label.length > 60) throw new InvalidPromotion("טקסט התווית יכול להכיל עד 60 תווים.");
+  if (showPrice && !label) throw new InvalidPromotion("הזינו את טקסט התווית שתופיע על המוצרים.");
   const productId = target.scope === "product" ? field(form, "productId", 255) : "";
   return {
     id, active, unit: offer.unit, amount: offer.amount, scope: target.scope, productId,
     category: target.scope === "category" ? target.path : "",
-    excludeBundles: offer.excludeBundles, excludeSale: offer.excludeSale, showPrice: true,
-    automatic: offer.method === "automatic", label,
+    excludeBundles: offer.excludeBundles, excludeSale: offer.excludeSale, showPrice, showOnOffers,
+    automatic: offer.method === "automatic", ...(offer.code ? { code: offer.code } : {}), label,
   } satisfies PriceOffer;
 }
 
@@ -427,7 +474,7 @@ export async function readPromotionDraft(id: string): Promise<PromotionDraft> {
     ...pricing, ...saved,
     excludeBundles: node.discount.tags.includes(excludeBundlesTag) || node.discount.tags.includes(excludeBundlesAndSaleTag),
     excludeSale: excludesSale(node.discount.tags), ended: node.discount.status === "EXPIRED",
-    showPrice: offer?.active === true && offer.showPrice, label: offer?.label ?? "",
+    showPrice: offer?.active === true && offer.showPrice, showOnOffers: offer?.showOnOffers === true, label: offer?.label ?? "",
   };
 }
 
@@ -446,8 +493,14 @@ export async function updatePromotion(form: FormData) {
   if (offer.method !== method) throw new InvalidPromotion("אי אפשר להחליף בין קוד קופון להנחה אוטומטית.");
   const target = await readTarget(form);
   const current = readSelection(node.discount.customerGets.items);
-  const restricted = offer.excludeBundles || offer.excludeSale;
-  const eligibility = restricted ? await prepareEligibility(target, offer.excludeBundles, offer.excludeSale) : null;
+  const excludeOwned = target.scope === "all";
+  const keepsProductDiscount = offer.method === "automatic" && target.scope === "product" && node.discount.status !== "EXPIRED";
+  const ownedIds = keepsProductDiscount ? [target.productId] : [];
+  if (excludeOwned || node.discount.__typename === "DiscountAutomaticBasic") {
+    await syncOwnDiscountTags(keepsProductDiscount ? undefined : node.id, ownedIds);
+  }
+  const eligibility = excludeOwned || offer.excludeBundles || offer.excludeSale
+    ? await prepareEligibility(target, offer.excludeBundles, offer.excludeSale, excludeOwned) : null;
   const kept = node.discount.tags.find(value => submissionTag.test(value));
   const tags = discountTags([tag, ...(kept ? [kept] : [])], eligibility, target, offer.excludeBundles, offer.excludeSale);
   if (method === "automatic" && tags.length > 5) {
@@ -461,10 +514,12 @@ export async function updatePromotion(form: FormData) {
     customerGets: { ...(items && { items }), value: discountValue(offer.unit, offer.amount) },
   });
   await syncDisplayedOffer(node.id, displayedOffer(node.id, form, offer, target, node.discount.status !== "EXPIRED"));
+  if (keepsProductDiscount) await syncOwnDiscountTags(undefined, ownedIds);
 }
 
 export async function deletePromotion(id: string) {
   const node = await readOwnedPromotion(id);
+  if (node.discount.__typename === "DiscountAutomaticBasic") await syncOwnDiscountTags(node.id);
   const code = node.discount.__typename.startsWith("DiscountCode");
   const mutation = code ? "discountCodeDelete" : "discountAutomaticDelete";
   const deleted = code ? "deletedCodeDiscountId" : "deletedAutomaticDiscountId";
@@ -491,6 +546,7 @@ export async function refreshPromotionCategory(id: string) {
 
 export async function endPromotion(id: string) {
   const node = await readOwnedPromotion(id);
+  if (node.discount.__typename === "DiscountAutomaticBasic") await syncOwnDiscountTags(node.id);
   if (node.discount.status === "EXPIRED") {
     await changeAdminStore(store => {
       const offer = store.priceOffers?.find(item => item.id === id);

@@ -28,7 +28,7 @@ export function applyAdminProducts(products: Product[], store: AdminStore): Prod
     if (!offer && !label) return product;
     return { ...product, ...(offer ? { deal: [offer.quantity, offer.total] as [number, number] } : {}), promoLabel: label };
   });
-  return applyPriceOffers(labeled, priceOffers, bundleIds);
+  return applyPriceOffers(labeled, priceOffers, bundleIds, new Set(store.automaticDiscountProductIds ?? []));
 }
 
 export async function managedDiscountCodes(drafts: CartLineDraft[]) {

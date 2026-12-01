@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import type { SupplierProductCard } from "@/lib/suppliers/product-card";
 import { IgnoreSuggestion } from "./SupplierCatalog";
+import { SupplierPreview } from "./SupplierPreview";
 import { IconPackages } from "./icons";
-import { supplierUrl, type MonitorReport } from "@/lib/suppliers/catalog-model";
+import { type MonitorReport } from "@/lib/suppliers/catalog-model";
 
 type ReportView = { kind: MonitorReport["kind"]; page: number };
 type ReportResult = { view: ReportView; report?: MonitorReport; error?: string };
@@ -63,12 +65,19 @@ export function SupplierMonitorReports({ domain, newCount, stockCount }: {
 }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
+  const productDialog = useRef<HTMLDialogElement>(null);
   const headingId = useId();
+  const productHeadingId = useId();
   const [view, setView] = useState<ReportView | null>(null);
   const [result, setResult] = useState<ReportResult | null>(null);
   const [reload, setReload] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
+  const [productId, setProductId] = useState<string | null>(null);
+  const [product, setProduct] = useState<SupplierProductCard | null>(null);
+  const [productError, setProductError] = useState("");
+  const [productLoading, setProductLoading] = useState(false);
+  const [productReload, setProductReload] = useState(0);
   const current = result?.view === view ? result : null;
   const report = current?.report;
 
@@ -100,10 +109,35 @@ export function SupplierMonitorReports({ domain, newCount, stockCount }: {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [domain, view, reload, newCount, stockCount, router]);
 
+  useEffect(() => {
+    if (!productId) return;
+    const controller = new AbortController();
+    setProductLoading(true);
+    reportRequest(domain, "product-card", { id: productId }, controller.signal)
+      .then((data: { card: SupplierProductCard }) => {
+        if (!controller.signal.aborted) {
+          setProduct(data.card);
+          setProductError("");
+        }
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setProductError(error instanceof Error ? error.message : "טעינת פרטי המוצר נכשלה.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setProductLoading(false); });
+    return () => controller.abort();
+  }, [domain, productId, productReload]);
+
   function open(kind: ReportView["kind"]) {
     setView({ kind, page: 1 });
     setNotice(null);
     dialog.current?.showModal();
+  }
+
+  function openProduct(id: string) {
+    setProduct(null);
+    setProductError("");
+    setProductId(id);
+    if (productDialog.current && !productDialog.current.open) productDialog.current.showModal();
   }
 
   async function queueImport(id?: string) {
@@ -115,7 +149,7 @@ export function SupplierMonitorReports({ domain, newCount, stockCount }: {
       setReload(previous => previous + 1);
       router.refresh();
     } catch (error) {
-      setNotice({ text: error instanceof Error ? error.message : "הייבוא נכשל.", ok: false });
+      setNotice({ text: error instanceof Error ? error.message : "הפרסום נכשל.", ok: false });
     } finally {
       setSubmitting(false);
     }
@@ -131,7 +165,7 @@ export function SupplierMonitorReports({ domain, newCount, stockCount }: {
           מוצרים עם שינוי במלאי <bdi>{stockCount}</bdi>
         </button>}
     </div>
-    <dialog className="supplier-dialog supplier-monitor-dialog" data-kind={view?.kind} ref={dialog} aria-labelledby={headingId} onClose={() => setView(null)}>
+    <dialog className="supplier-dialog supplier-monitor-dialog" data-kind={view?.kind} ref={dialog} aria-labelledby={headingId} onClose={() => { setView(null); productDialog.current?.close(); }}>
       <header>
         {view?.kind === "stock" && <span className="stock-report-icon"><IconPackages /></span>}
         <div className="supplier-report-heading">
@@ -146,7 +180,7 @@ export function SupplierMonitorReports({ domain, newCount, stockCount }: {
       {view?.kind === "new" && <p><bdi>{domain}</bdi></p>}
       {view?.kind === "new" && <div className="supplier-report-toolbar">
         <button type="button" className="btn admin-primary" disabled={submitting || report?.kind !== "new" || !report.total}
-          onClick={() => void queueImport()}>ייבא את כולם כטיוטות</button>
+          onClick={() => void queueImport()}>פרסם את כולם באתר</button>
         {notice && <p className="admin-feedback" data-ok={notice.ok} role="status">{notice.text}</p>}
       </div>}
       {view && !current && <p role="status">טוען את הדוח…</p>}
@@ -168,10 +202,10 @@ export function SupplierMonitorReports({ domain, newCount, stockCount }: {
             </div>
             <div className="supplier-report-toolbar">
               <button type="button" className="btn btn-line" disabled={submitting || queued}
-                onClick={() => void queueImport(item.id)} aria-label={(queued ? "בתור לייבוא · " : "ייבא כטיוטה · ") + item.title}>
-                {queued ? "בתור לייבוא" : "ייבא כטיוטה"}
+                onClick={() => void queueImport(item.id)} aria-label={(queued ? (item.intent === "draft" ? "בתור לייבוא · " : "בתור לפרסום · ") : "פרסם באתר · ") + item.title}>
+                {queued ? (item.intent === "draft" ? "בתור לייבוא" : "בתור לפרסום") : "פרסם באתר"}
               </button>
-              <Link className="btn btn-line" href={supplierUrl(domain, "product", { item: item.id })} prefetch={false}>פרטי המוצר</Link>
+              <button type="button" className="btn btn-line" onClick={() => openProduct(item.id)} aria-label={"פרטי המוצר · " + item.title}>פרטי המוצר</button>
               {!queued && <IgnoreSuggestion domain={domain} id={item.id} />}
             </div>
           </li>;
@@ -186,6 +220,20 @@ export function SupplierMonitorReports({ domain, newCount, stockCount }: {
         <button type="button" className="btn btn-line" disabled={!report.more}
           onClick={() => setView({ ...view, page: view.page + 1 })}>הבא</button>
       </nav>}
+    </dialog>
+    <dialog className="supplier-dialog supplier-product-dialog" ref={productDialog} aria-labelledby={productHeadingId}
+      onClose={() => { setProductId(null); setProduct(null); setProductError(""); }}>
+      <header>
+        <h2 id={productHeadingId}>פרטי המוצר</h2>
+        <button type="button" className="btn btn-line" onClick={() => productDialog.current?.close()}>סגור</button>
+      </header>
+      {productLoading && !product && <p role="status">טוען את פרטי המוצר…</p>}
+      {productLoading && product && <p role="status">מעדכן את הפרטים…</p>}
+      {productError && <p role="alert">{productError}{" "}
+        <button type="button" className="btn btn-line" onClick={() => setProductReload(previous => previous + 1)}>נסה שוב</button>
+      </p>}
+      {product && <SupplierPreview key={product.row.revision + product.row.scanned_at + (product.shopifyUrl ?? "") + product.selected.join(",")}
+        {...product} embedded onUpdated={() => { setProductReload(previous => previous + 1); setReload(previous => previous + 1); }} />}
     </dialog>
   </>;
 }

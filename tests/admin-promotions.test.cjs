@@ -61,8 +61,9 @@ function promotionFixture() {
   const adminGraphQL = async (query, variables) => {
     const productPage = ids => ({ nodes: ids.map(id => ({ id, tags: [...productTags.get(id)] })), pageInfo: { hasNextPage: false } });
     if (query.includes("query AdminPromotions")) {
-      const nodes = variables.query === "tag:ahim-admin-promotion" && savedDiscount
-        ? [{ id: "gid://shopify/DiscountAutomaticNode/1", discount: savedDiscount }] : [];
+      const discount = savedDiscount && query.includes("customerGets") ? toReadDiscount(savedDiscount) : savedDiscount;
+      const nodes = variables.query === "tag:ahim-admin-promotion" && discount
+        ? [{ id: "gid://shopify/DiscountCodeNode/1", discount }] : [];
       return { discountNodes: { nodes, pageInfo: { hasNextPage: false } } };
     }
     if (query.includes("query FindAdminPromotion")) {
@@ -161,10 +162,10 @@ test("both exclusion switches use unpublished native eligibility collections for
   assert.equal(sale.inclusion.matchType, "ALL");
   assert.deepEqual(sale.inclusion.conditions[1], { variantCompareAtPrice: { relation: "IS_NOT_SET" } });
   assert.equal(bundles.targetType, "PRODUCTS");
-  assert.deepEqual(bundles.inclusion.conditions.slice(1).map(rule => rule.productTag.values[0]), ["bundle", "ahimdiscountbundle"]);
+  assert.deepEqual(bundles.inclusion.conditions.slice(1).map(rule => rule.productTag.values[0]), ["bundle", "ahimdiscountbundle", "ahim-own-discount"]);
   assert.ok(bundles.inclusion.conditions.slice(1).every(rule => rule.productTag.relation === "NOT_TAGGED_WITH"));
   assert.equal(both.targetType, "VARIANTS");
-  assert.equal(both.inclusion.conditions.length, 4);
+  assert.equal(both.inclusion.conditions.length, 5);
   assert.ok(productTags.get(otherProduct).has("ahimdiscountbundle"));
 
   await assert.rejects(module.createPromotion(form({ ...base, method: "automatic", scope: "product", productId: "unknown" })),
@@ -238,7 +239,9 @@ test("editing a coupon keeps its type, retargets items and can delete it", async
   assert.equal(updated.id, id);
   assert.equal(updated.input.code, "FALL-20");
   assert.equal(updated.input.customerGets.value.percentage, 0.2);
-  assert.deepEqual(updated.input.customerGets.items, { all: true });
+  assert.deepEqual(updated.input.customerGets.items, {
+    collections: { add: [eligibilityId] }, products: { productsToRemove: [productId] },
+  });
 
   await module.updatePromotion(form({ ...base, id, method: "code", code: "SHIRT-15", scope: "product", productId: "shirt", excludeSale: "on" }));
   const restricted = mutations.at(-1);
@@ -270,9 +273,10 @@ test("a saved coupon reopens from its eligibility collection and an automatic di
 
   await module.updatePromotion(form({ ...base, id, method: "code", code: "SHIRT", scope: "all" }));
   const cleared = mutations.at(-1);
-  assert.deepEqual(cleared.input.customerGets.items, { all: true });
+  assert.notDeepEqual(cleared.input.customerGets.items, { all: true });
   assert.equal(cleared.input.startsAt, undefined);
-  assert.equal(cleared.input.tags.some(tag => tag === "ahim-exclude-sale-prices" || tag.startsWith("ahim-promotion-eligibility-")), false);
+  assert.equal(cleared.input.tags.includes("ahim-exclude-sale-prices"), false);
+  assert.ok(cleared.input.tags.some(tag => tag.startsWith("ahim-promotion-eligibility-")));
 
   await module.createPromotion(form({ ...base, method: "automatic", scope: "category", category: '["pro","Shirts"]' }));
   const automatic = await module.readPromotionDraft(id);
@@ -283,6 +287,31 @@ test("a saved coupon reopens from its eligibility collection and an automatic di
   await module.deletePromotion(id);
   assert.match(mutations.at(-1).query, /discountAutomaticDelete/);
   assert.equal(mutations.at(-1).id, "gid://shopify/DiscountAutomaticNode/1");
+});
+
+test("a site-wide discount leaves a product's own automatic discount in place", async () => {
+  const { module, mutations, base, collections, productTags, eligibilityId, eligibility } = promotionFixture();
+  await module.createPromotion(form({ ...base, method: "automatic", scope: "product", productId: "shirt", unit: "fixed", amount: "16" }));
+  assert.ok(productTags.get(productId).has(eligibility.ownDiscountTag));
+
+  await module.createPromotion(form({ ...base, method: "automatic", scope: "all", unit: "percent", amount: "10" }));
+  const site = mutations.at(-1);
+  assert.deepEqual(site.input.customerGets.items, { collections: { add: [eligibilityId] } });
+  assert.equal(site.input.tags.includes("ahim-exclude-sale-prices"), false);
+  const collection = [...collections.values()].at(-1);
+  assert.deepEqual(collection.input.sources[0].source.inclusion.conditions.at(-1), {
+    productTag: { relation: "NOT_TAGGED_WITH", values: [eligibility.ownDiscountTag], matchType: "ANY" },
+  });
+  assert.ok(productTags.get(productId).has(eligibility.ownDiscountTag));
+  assert.ok(!productTags.get(otherProduct).has(eligibility.ownDiscountTag));
+});
+
+test("deleting a product's automatic discount lets the site-wide discount include it again", async () => {
+  const { module, base, productTags, eligibility } = promotionFixture();
+  await module.createPromotion(form({ ...base, method: "automatic", scope: "product", productId: "shirt", unit: "fixed", amount: "16" }));
+  assert.ok(productTags.get(productId).has(eligibility.ownDiscountTag));
+  await module.deletePromotion("gid://shopify/DiscountCodeNode/1");
+  assert.ok(!productTags.get(productId).has(eligibility.ownDiscountTag));
 });
 
 test("editing prices preserves variant identities and updates only the selected SKU", async () => {

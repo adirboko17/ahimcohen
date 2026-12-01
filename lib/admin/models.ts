@@ -104,7 +104,9 @@ export type PriceOffer = {
   excludeBundles: boolean;
   excludeSale: boolean;
   showPrice: boolean;
+  showOnOffers?: boolean;
   automatic?: boolean;
+  code?: string;
   label: string;
 };
 
@@ -122,6 +124,7 @@ export type SaleCampaign = {
   productId: string;
   category: string;
   label: string;
+  showOnOffers?: boolean;
   variants: SaleCampaignVariant[];
 };
 
@@ -141,6 +144,7 @@ export type AdminStore = {
   hiddenQuantityOffers: string[];
   labels: AdminLabel[];
   priceOffers?: PriceOffer[];
+  automaticDiscountProductIds?: string[];
   saleCampaigns?: SaleCampaign[];
   reviews: AdminReview[];
   links: AdminRedirect[];

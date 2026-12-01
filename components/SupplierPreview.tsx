@@ -22,6 +22,8 @@ type Props = {
   domain: string;
   finalPrices: Record<string, number>;
   scanError: string | null;
+  embedded?: boolean;
+  onUpdated?: () => void;
 };
 
 const localTime = new Intl.DateTimeFormat("he-IL", {
@@ -37,7 +39,7 @@ function priceRange(prices: number[], currency: string) {
 }
 
 export function SupplierPreview({ id, row, brand, collections, selected, proposedCategory, shopifyUrl, siteUrl,
-  canPublish, domain, finalPrices, scanError }: Props) {
+  canPublish, domain, finalPrices, scanError, embedded, onUpdated }: Props) {
   const router = useRouter();
   const confirmPublish = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState("");
@@ -45,6 +47,9 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
   const [feedback, setFeedback] = useState<{ message: string; ok: boolean }>();
   const [image, setImage] = useState("");
   const [editedBrand, setEditedBrand] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [title, setTitle] = useState(row.snapshot.title);
+  const [description, setDescription] = useState(row.snapshot.description.join("\n"));
   const [search, setSearch] = useState("");
   const [editedCollections, setEditedCollections] = useState<{ initial: string; ids: string[] }>();
   const pending = !!busy || refreshing;
@@ -62,6 +67,7 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
     return label.toLowerCase().includes(search.trim().toLowerCase());
   });
   const currentBrand = (linked ? brand.name : editedBrand ?? brand.name);
+  const cleanTitle = title.trim().replace(/\s+/g, " ");
   const brandWarning = !currentBrand.trim() ? "המותג לא זוהה. אפשר להזין את שם המותג לפני הפרסום." :
     !linked && brand.evidence === "category" && currentBrand.trim() === brand.name ? "הצעת מותג לפי קטגוריית הספק. כדאי לבדוק שהשם נכון לפני הפרסום." : "";
   const heroImage = p.images.includes(image) ? image : p.images[0];
@@ -81,6 +87,7 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
       const response = await fetch("/admin/suppliers", { method: "POST", body: form });
       const data = await response.json();
       setFeedback({ ok: response.ok, message: data.message });
+      if (response.ok) onUpdated?.();
       startTransition(() => router.refresh());
     } catch {
       setFeedback({ ok: false, message: "החיבור נקטע. רעננו ובדקו את מצב המוצר באתר." });
@@ -92,17 +99,21 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
 
   function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canPublish || scanError || !linked && (!picked.length || !storePrice)) return;
+    if (!canPublish || scanError || !linked && (!picked.length || !storePrice || !cleanTitle)) return;
     if (!linked) {
-      confirmPublish.current?.showModal();
+      if (embedded) setConfirming(true);
+      else confirmPublish.current?.showModal();
       return;
     }
     void run("publish");
   }
 
   function publishUnlinked() {
+    setConfirming(false);
     confirmPublish.current?.close();
     const form = new FormData();
+    form.set("title", cleanTitle);
+    form.set("description", description);
     form.set("brand", currentBrand);
     for (const collection of picked) form.append("collection", collection.id);
     void run("publish", form);
@@ -125,7 +136,7 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
         <span className="supplier-product-state" data-live={!!siteUrl}>
           {siteUrl ? <><IconCheck size={15} /> פורסם באתר</> : linked ? "מוצר מקושר ב־Shopify" : "מוצר הספק"}
         </span>
-        <h2><bdi>{p.title}</bdi></h2>
+        <h2><bdi>{linked ? p.title : cleanTitle || p.title}</bdi></h2>
         {p.category && <p className="supplier-product-source-category"><strong>קטגוריות הספק</strong> {p.category}</p>}
         <dl className="supplier-product-metrics">
           <div><dt>מחיר בחנות</dt><dd><bdi>{storePrice || "נדרש מחיר"}</bdi></dd></div>
@@ -148,6 +159,18 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
 
     <form className="supplier-product-form" onSubmit={publish} aria-busy={pending}>
       <div className="supplier-product-publishing">
+        {!linked && <section className="supplier-product-card supplier-product-copy" aria-labelledby="supplier-copy-title">
+          <h3 id="supplier-copy-title">שם ותיאור באתר</h3>
+          <label className="field">שם המוצר
+            <input name="title" value={title} maxLength={255} disabled={pending} dir="auto"
+              onChange={event => setTitle(event.target.value)} />
+          </label>
+          <label className="field">תיאור
+            <textarea name="description" value={description} rows={5} maxLength={20000} disabled={pending} dir="auto"
+              onChange={event => setDescription(event.target.value)} />
+          </label>
+          {!cleanTitle && <p className="supplier-product-warning" role="status">יש להזין שם מוצר לפני הפרסום.</p>}
+        </section>}
         <section className="supplier-product-card" aria-labelledby="supplier-brand-title">
           <h3 id="supplier-brand-title">מותג המוצר</h3>
           {linked ? <strong><bdi>{brand.name || "חסר מותג"}</bdi></strong> :
@@ -205,14 +228,22 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
           <strong>{storePrice ? `מחיר באתר · ${storePrice}` : "נדרש מחיר בשקלים לפני הפרסום"}</strong>
           {!storePrice && <Link href={supplierUrl(domain, "catalog") + "#catalog-item-" + id}>להגדרת מחיר בקטלוג הספק</Link>}
         </div>
-        <button type="submit" className="btn admin-primary" disabled={pending || !!scanError || !linked && (!picked.length || !storePrice)}>
+        <button type="submit" className="btn admin-primary" disabled={pending || !!scanError || !linked && (!picked.length || !storePrice || !cleanTitle)}>
           {busy === "publish" ? "מפרסם ומאמת זמינות…" : "פרסם באתר"}
         </button>
       </div>}
-      {canPublish && !linked && <dialog className="supplier-dialog supplier-publish-dialog" ref={confirmPublish}
+      {confirming && <div className="supplier-product-confirm" role="group" aria-labelledby="supplier-card-publish-title">
+        <h3 id="supplier-card-publish-title">פרסום באתר</h3>
+        <p>המוצר יעלה למכירה עם השם, התיאור, המותג והקטגוריה שמופיעים כאן, לאחר אימות התמונות והזמינות.</p>
+        <div className="supplier-batch-buttons">
+          <button type="button" className="btn btn-line" onClick={() => setConfirming(false)}>ביטול</button>
+          <button type="button" className="btn admin-primary" onClick={publishUnlinked}>אישור פרסום באתר</button>
+        </div>
+      </div>}
+      {canPublish && !linked && !embedded && <dialog className="supplier-dialog supplier-publish-dialog" ref={confirmPublish}
         aria-labelledby="supplier-card-publish-title">
         <header><h2 id="supplier-card-publish-title">פרסום באתר</h2></header>
-        <p>המוצר יעלה למכירה במחיר שהוגדר, לאחר אימות התמונות, האוספים והזמינות לפי צבע ומידה.</p>
+        <p>המוצר יעלה למכירה עם השם, התיאור, המותג והקטגוריה שמופיעים כאן, לאחר אימות התמונות והזמינות.</p>
         <div className="supplier-batch-buttons">
           <button type="button" className="btn btn-line" onClick={() => confirmPublish.current?.close()}>ביטול</button>
           <button type="button" className="btn admin-primary" onClick={publishUnlinked}>אישור פרסום באתר</button>
@@ -238,10 +269,10 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
       </div>
     </details>
 
-    {(p.description.length > 0 || !!p.attributes?.length) && <details className="supplier-product-specs">
-      <summary>תיאור ומפרט</summary>
+    {(linked && (p.description.length > 0 || !!p.attributes?.length) || !linked && !!p.attributes?.length) && <details className="supplier-product-specs">
+      <summary>{linked ? "תיאור ומפרט" : "מפרט"}</summary>
       <div className="supplier-product-description">
-        {p.description.map((line, index) => <p key={index}>{line}</p>)}
+        {linked && p.description.map((line, index) => <p key={index}>{line}</p>)}
         {p.attributes?.map(attribute => <p key={attribute.name}>
           <strong>{attribute.name}</strong> · {attribute.values.join(" · ")}
         </p>)}

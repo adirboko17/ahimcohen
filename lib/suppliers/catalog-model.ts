@@ -232,5 +232,7 @@ export type MonitorReport =
   | { kind: "new"; more: boolean; total: number; items: {
     id: string; title: string; category: string; image: string | null;
     brand?: SupplierBrand;
-    task?: "queued" | "running" | "done" | "failed"; error?: string | null;
+    task?: "queued" | "running" | "done" | "failed";
+    intent?: "draft" | "publish";
+    error?: string | null;
   }[] };

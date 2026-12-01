@@ -34,7 +34,7 @@ function readSaleForm(form: FormData) {
   const label = typeof labelValue === "string" ? labelValue.trim() : "";
   if (label.length > 60) throw new InvalidSaleCampaign("טקסט התווית יכול להכיל עד 60 תווים.");
   if (form.get("showLabel") === "on" && !label) throw new InvalidSaleCampaign("הזינו את טקסט התווית שתופיע על המוצרים.");
-  return { title, unit, amount, label: form.get("showLabel") === "on" ? label : "" };
+  return { title, unit, amount, label: form.get("showLabel") === "on" ? label : "", showOnOffers: form.get("showOnOffers") === "on" };
 }
 
 function selectedProducts(products: Product[], target: PromotionTarget, productId: string) {
@@ -139,7 +139,7 @@ export async function createSaleCampaign(form: FormData) {
   const campaign: SaleCampaign = {
     id: `sale:${randomUUID()}`, requestId: submission, title: offer.title, unit: offer.unit, amount: offer.amount,
     scope: target.scope, productId, category: target.scope === "category" ? target.path : "", label: offer.label,
-    variants: planned.variants,
+    showOnOffers: offer.showOnOffers, variants: planned.variants,
   };
   await remember(campaign);
   await writePrices(planned.writes);
@@ -183,7 +183,8 @@ export async function updateSaleCampaign(form: FormData) {
   await restoreVariants(current.variants.filter(variant => !kept.has(variant.variantId)));
   const campaign = {
     ...current, title: offer.title, unit: offer.unit, amount: offer.amount, scope: target.scope, productId,
-    category: target.scope === "category" ? target.path : "", label: offer.label, variants: planned.variants,
+    category: target.scope === "category" ? target.path : "", label: offer.label,
+    showOnOffers: offer.showOnOffers, variants: planned.variants,
   };
   await remember(campaign);
   await writePrices(planned.writes);
@@ -204,6 +205,7 @@ export async function readSaleCampaign(id: string) {
   return {
     id: campaign.id, title: campaign.title, method: "sale" as const, code: "", unit: campaign.unit,
     amount: String(campaign.amount), scope: campaign.scope, productId: campaign.productId, category: campaign.category,
-    excludeBundles: false, excludeSale: false, ended: false, showPrice: false, label: campaign.label,
+    excludeBundles: false, excludeSale: false, ended: false, showPrice: false,
+    showOnOffers: campaign.showOnOffers !== false, label: campaign.label,
   };
 }

@@ -62,10 +62,13 @@ export async function readMonitorReport(domain: string, kind: MonitorReport["kin
     kind,
     total,
     more: rows.length > catalogPageSize,
-    items: visible.map(row => ({
-      id: row.source_id, title: row.title, category: row.category, image: row.image,
-      brand: detectSupplierBrand(row, defaultBrand),
-      task: tasks.get(row.source_id)?.state, error: tasks.get(row.source_id)?.error,
-    })),
+    items: visible.map(row => {
+      const task = tasks.get(row.source_id);
+      return {
+        id: row.source_id, title: row.title, category: row.category, image: row.image,
+        brand: detectSupplierBrand(row, defaultBrand),
+        task: task?.state, intent: task?.intent, error: task?.error,
+      };
+    }),
   };
 }

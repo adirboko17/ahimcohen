@@ -29,10 +29,16 @@ function offerMatches(product: Product, offer: PriceOffer, bundleIds: ReadonlySe
   return offer.scope === "all";
 }
 
-export function applyPriceOffers(products: Product[], offers: PriceOffer[] | undefined, bundleIds: ReadonlySet<string>) {
+function ownAutomaticDiscount(product: Product, offers: PriceOffer[]) {
+  return offers.some(offer => offer.scope === "product" && offer.productId === product.id
+    && (offer.automatic === true || offer.id.includes("DiscountAutomatic")));
+}
+
+export function applyPriceOffers(products: Product[], offers: PriceOffer[] | undefined, bundleIds: ReadonlySet<string>, ownedProductIds?: ReadonlySet<string>) {
   const active = (offers ?? []).filter(offer => offer.active && (offer.showPrice || offer.label));
   if (!active.length) return products;
   return products.map(product => {
+    const keepsOwnDiscount = ownedProductIds?.has(product.id) === true || ownAutomaticDiscount(product, active);
     let price = product.price;
     let checkout = product.price;
     let choices = product.choices;
@@ -41,6 +47,7 @@ export function applyPriceOffers(products: Product[], offers: PriceOffer[] | und
     let checkoutPriced = false;
     let labeled = false;
     for (const offer of active) {
+      if (keepsOwnDiscount && offer.scope !== "product") continue;
       if (!offerMatches(product, offer, bundleIds)) continue;
       if (offer.label && !labeled) {
         label = offer.label;

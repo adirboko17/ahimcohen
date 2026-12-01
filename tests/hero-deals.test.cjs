@@ -90,6 +90,30 @@ test('home features both offer types even when one type fills the limit', () => 
   assert.equal(deals[1].bundle.quantity, 2);
 });
 
+test('a promotion appears on the offers page only when that option is on', () => {
+  const fleece = product({ id: 'fleece', name: 'ג׳קט פליז', price: 100 });
+  const shirt = product({ id: 'shirt', price: 80, was: 100 });
+  const promo = {
+    unit: 'fixed', amount: 16, scope: 'product', productId: 'fleece', category: '',
+    excludeBundles: false, excludeSale: false, automatic: true, label: '16 ₪',
+  };
+  const shown = storefrontOffers([fleece, shirt], undefined, { offerPagePromotions: [promo] });
+  assert.deepEqual(shown.discounted.map(({ product, price, regular }) => [product.id, price, regular, product.promoLabel]), [
+    ['shirt', 80, 100, undefined],
+    ['fleece', 84, 100, '16 ₪'],
+  ]);
+  const hidden = storefrontOffers([shirt], undefined, { hiddenOfferProductIds: ['shirt'] });
+  assert.equal(hidden.discounted.length, 0);
+  const site = {
+    unit: 'percent', amount: 10, scope: 'all', productId: '', category: '',
+    excludeBundles: false, excludeSale: false, automatic: true, label: '10%',
+  };
+  const kept = storefrontOffers([fleece], undefined, {
+    offerPagePromotions: [site, promo], ownedAutomaticProductIds: ['fleece'],
+  });
+  assert.equal(kept.discounted[0].price, 84);
+});
+
 test('a discounted size uses its own original price and is preselected on the product page', () => {
   const item = product({ price: 59, saleVariant: { price: 79, regular: 99, color: 'כחול', size: 'L' } });
   const [deal] = storefrontOffers([item]).discounted;

@@ -67,6 +67,28 @@ test("an automatic discount is charged in the cart and a coupon stays a display 
   assert.equal(coupon.choices[0].checkoutPrice, undefined);
 });
 
+test("a product's own automatic discount is kept when a site-wide discount would replace it", () => {
+  const fleece = product({ id: "fleece", price: 100, choices: [{ id: "v", price: 100 }] });
+  const site = {
+    id: "gid://shopify/DiscountAutomaticNode/2", active: true, automatic: true, unit: "percent", amount: 10,
+    scope: "all", productId: "", category: "", excludeBundles: false, excludeSale: false, showPrice: true, label: "10% באתר",
+  };
+  const own = {
+    id: "gid://shopify/DiscountAutomaticNode/1", active: true, automatic: true, unit: "fixed", amount: 16,
+    scope: "product", productId: "fleece", category: "", excludeBundles: false, excludeSale: false, showPrice: true, label: "16 ₪",
+  };
+  const [priced, other] = applyPriceOffers([fleece, product()], [site, own], new Set());
+  assert.equal(priced.offerPrice, 84);
+  assert.equal(priced.checkoutPrice, 84);
+  assert.equal(priced.promoLabel, "16 ₪");
+  assert.equal(other.offerPrice, 90);
+  assert.equal(other.promoLabel, "10% באתר");
+
+  const [hidden] = applyPriceOffers([fleece], [site], new Set(), new Set(["fleece"]));
+  assert.equal(hidden.offerPrice, undefined);
+  assert.equal(hidden.checkoutPrice, undefined);
+});
+
 test("a label without a shown price does not change the price", () => {
   const [priced] = applyPriceOffers([product({ promoLabel: "קיים" })], [{
     id: "sale", active: true, unit: "percent", amount: 10, scope: "category", productId: "",

@@ -28,10 +28,22 @@ import { approveSupplierCategory, createStorefrontCategory } from "@/lib/supplie
 import { detectSupplierBrand } from "@/lib/suppliers/brand";
 import { readSupplierDefaultBrand, saveSupplierDefaultBrand } from "@/lib/suppliers/brand-settings";
 import { readLocatedCatalogBatch } from "@/lib/suppliers/located-catalog";
+import { readSupplierProductCard } from "@/lib/suppliers/product-card";
 import { supplierStorefrontCollections } from "@/lib/suppliers/storefront-collections";
 import { assignSupplierCategories } from "@/lib/suppliers/category-assignment";
 
 export const maxDuration = 300;
+
+function storefrontCopy(form: FormData, fallback: { title: string; description: string[] }) {
+  if (!form.has("title") && !form.has("description")) return { title: fallback.title, description: fallback.description };
+  const title = String(form.get("title") ?? fallback.title).trim().replace(/\s+/g, " ");
+  if (!title || title.length > 255) throw new Error("בדקו את שם המוצר.");
+  const raw = form.has("description") ? String(form.get("description") ?? "") : fallback.description.join("\n");
+  if (raw.length > 20000) throw new Error("התיאור ארוך מדי.");
+  const description = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (description.some(line => line.length > 5000)) throw new Error("אחת משורות התיאור ארוכה מדי.");
+  return { title, description };
+}
 
 function categoryItems(form: FormData) {
   const requested = new Map<string, string>();
@@ -123,10 +135,13 @@ export async function POST(request: Request) {
     }
     if (action === "monitor-import") {
       const { queued, skipped } = await queueImports(site, form.getAll("item").map(String),
-        form.get("scope") === "all" ? "" : undefined, "draft", "pending");
+        form.get("scope") === "all" ? "" : undefined, "publish", "pending");
       after(wakeCatalogWorker);
-      return Response.json({ message: `${queued} מוצרים נוספו לתור הייבוא כטיוטות.` +
+      return Response.json({ message: `${queued} מוצרים נוספו לתור הפרסום באתר.` +
         (skipped.length ? " נדרשת בדיקה: " + skipped.join(" · ") : "") });
+    }
+    if (action === "product-card") {
+      return Response.json({ card: await readSupplierProductCard(site.domain, id) });
     }
     if (action === "catalog-batch" || action === "located-catalog-batch") {
       const page = Number(form.get("page"));
@@ -259,8 +274,9 @@ export async function POST(request: Request) {
         const brand = form.has("brand") ? String(form.get("brand")).trim().replace(/\s+/g, " ") :
           detectSupplierBrand(row.snapshot, await readSupplierDefaultBrand(site.domain)).name;
         if (brand.length > 150) throw new Error("שם המותג ארוך מדי.");
+        const copy = storefrontCopy(form, row.snapshot);
         const collections = [...new Set(form.getAll("collection").map(String))];
-        const snapshot = pricedProduct({ ...row.snapshot, brand }, site.percent, row.manual_price);
+        const snapshot = pricedProduct({ ...row.snapshot, ...copy, brand }, site.percent, row.manual_price);
         const imported = await importDraft(row, collections, snapshot, site.percent);
         const linked = await getPreview(domain, imported.sourceId ?? id);
         if (!linked || linked.shopify_product_id !== imported.id || linked.scan_error) {

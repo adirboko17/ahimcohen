@@ -11,7 +11,7 @@ const endpoint = "/admin/promotions";
 type PromotionDraft = {
   id: string; title: string; method: "code" | "automatic" | "sale"; code: string; unit: "percent" | "fixed"; amount: string;
   scope: "all" | "product" | "category"; productId: string; category: string;
-  excludeBundles: boolean; excludeSale: boolean; ended: boolean; showPrice: boolean; label: string;
+  excludeBundles: boolean; excludeSale: boolean; ended: boolean; showPrice: boolean; showOnOffers: boolean; label: string;
 };
 
 export function PromotionEditor({ categories, requestId, draft }: {
@@ -24,6 +24,7 @@ export function PromotionEditor({ categories, requestId, draft }: {
   const [excludeBundles, setExcludeBundles] = useState(draft?.excludeBundles ?? false);
   const [excludeSale, setExcludeSale] = useState(draft?.excludeSale ?? false);
   const [showOnProducts, setShowOnProducts] = useState(draft?.showPrice ?? false);
+  const [showOnOffers, setShowOnOffers] = useState(draft?.showOnOffers ?? false);
   const [showLabel, setShowLabel] = useState(!!draft?.label);
   const sale = method === "sale";
   return <section className="admin-panel admin-editor">
@@ -74,9 +75,10 @@ export function PromotionEditor({ categories, requestId, draft }: {
         <label className="admin-check">לא חל על פריטים שמחירם כבר במבצע<input type="checkbox" name="excludeSale"
           checked={excludeSale} onChange={event => setExcludeSale(event.target.checked)} /></label>
         <p className="admin-hint">בסל מעורב ההנחה תחול על הפריטים שעומדים בתנאי המבצע.</p>
-        {(excludeBundles || excludeSale) && <p className="admin-hint">{draft
-          ? "שינוי החרגות או שינוי הפריטים שהמבצע חל עליהם עוצר את המבצע לכדקה, עד ש־Shopify מסיימת לעדכן את הזכאות."
-          : "מבצע עם החרגות יופעל כדקה לאחר השמירה, כדי לתת ל־Shopify זמן לעדכן את הזכאות."}</p>}
+        <p className="admin-hint">הנחה על כל האתר לא חלה על מוצר שכבר יש לו הנחה אוטומטית משלו, כדי שההנחה של המוצר לא תתחלף בהנחה הכללית.</p>
+        {(excludeBundles || excludeSale || scope === "all") && <p className="admin-hint">{draft
+          ? "שינוי החרגות, שינוי הפריטים, או שמירה של הנחה על כל האתר עוצרים את המבצע לכדקה, עד ש־Shopify מסיימת לעדכן את הזכאות."
+          : "מבצע עם החרגות, וגם הנחה על כל האתר, יופעלו כדקה לאחר השמירה, כדי לתת ל־Shopify זמן לעדכן את הזכאות."}</p>}
         {scope === "category" && (excludeBundles || excludeSale) && <p className="admin-hint">
           אם הרכב הקטגוריה משתנה בזמן המבצע, בחרו ״רענון מוצרי קטגוריה״ ברשימת המבצעים.
         </p>}
@@ -88,6 +90,12 @@ export function PromotionEditor({ categories, requestId, draft }: {
         {showOnProducts && <label className="field">טקסט התווית<input name="offerLabel" maxLength={60} defaultValue={draft?.label} required /></label>}
         {showOnProducts && <p className="admin-hint">המחיר יוצג כמו מחיר מבצע בעמודי המוצר וברשימות. בקופון הלקוח עדיין מזין את הקוד בקופה. הנחה אוטומטית חלה גם בקופה.</p>}
       </fieldset>}
+      <fieldset className="admin-promotion-exclusions">
+        <legend>עמוד המבצעים</legend>
+        <label className="admin-check">הצגה בעמוד המבצעים
+          <input type="checkbox" name="showOnOffers" checked={showOnOffers} onChange={event => setShowOnOffers(event.target.checked)} /></label>
+        <p className="admin-hint">כשהאפשרות דולקת, המוצרים של המבצע מופיעים בעמוד «המבצעים שלנו». בקופון המחיר שם הוא אחרי ההנחה, והלקוח עדיין מזין את הקוד בקופה. הנחה על כל האתר מציגה את כל המוצרים הזכאים.</p>
+      </fieldset>
     </AdminForm>
   </section>;
 }
