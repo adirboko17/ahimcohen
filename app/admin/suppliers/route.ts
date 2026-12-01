@@ -163,8 +163,8 @@ export async function POST(request: Request) {
     }
     if (action === "monitor-now") {
       await registerCloudWorker();
-      await queueMonitorScan(site);
-      after(() => startQueuedSupplierScan(site.domain));
+      const startedAt = await queueMonitorScan(site);
+      after(() => startQueuedSupplierScan(site.domain, startedAt));
       return Response.json({ message: "הסריקה הידנית נשלחה להפעלה. ההתקדמות תופיע כאן." }, { status: 202 });
     }
     if (action === "pull" || action === "map") {

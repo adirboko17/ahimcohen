@@ -34,6 +34,7 @@ test("monitor counts and estimates use the current stage and its actual measurem
   assert.equal(linked.percent, 25);
   assert.equal(linked.secondsLeft, 1800);
   assert.equal(monitorStageProgress({ ...run, pull_checked: 1 }, 0, null).secondsLeft, null);
+  assert.equal(monitorStageProgress({ ...run, pull_checked: 8, pull_total: 1707 }, 0, null).secondsLeft, null);
   assert.equal(monitorStageProgress({ ...run, pull_checked: 100 }, 0, null).percent, 100);
   const catalog = { ...run, phase: "catalog" };
   assert.equal(monitorStageProgress(catalog, 0, null).secondsLeft, null);

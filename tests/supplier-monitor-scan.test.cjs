@@ -14,7 +14,7 @@ function load(file, dependencies) {
   return exports;
 }
 
-test("supplier scans start immediately and renew daily monitoring after success or exhausted retries", async () => {
+test("supplier scans advance through multiple batches, resume after the work window, and renew daily monitoring", async t => {
   const domain = "supplier.example";
   const baseline = "2026-11-30T12:00:00.000Z";
   const otherDomain = "other.example";
@@ -25,21 +25,40 @@ test("supplier scans start immediately and renew daily monitoring after success 
   ]);
   const requests = [];
   const reads = [];
+  const refreshed = [];
+  const linkedIds = Array.from({ length: 13 }, (_, index) => String(index + 1).padStart(2, "0"));
+  const wallClock = Date.now;
+  let elapsed = 0;
+  let slow = false;
+  t.mock.method(Date, "now", () => wallClock() + elapsed);
   let sourceUnavailable = false;
   const sites = load("lib/suppliers/sites.ts", {
     "./catalog-model": { catalogPageSize: 12, descendants: selection => selection },
+    "./import-queue": { processNextImport: async () => {} },
     "./public-source": { sourceReader: async () => {
       if (sourceUnavailable) throw new Error("Supplier unavailable");
     } },
     "./woocommerce": { catalogPage: async () => ({ products: [], total: 0, pages: 0, more: false }) },
     "./category-review-cache": { readSupplierCategoryReport: async () => {} },
+    "./publication": { refreshLinkedProduct: async row => {
+      refreshed.push(row.source_id);
+      if (slow) elapsed += 15_000;
+    } },
     "./storage": {
       shopFilter: () => ({ shop_domain: "eq.shop.example" }),
-      previews: async supplier => { reads.push(supplier); return []; },
+      previews: async (supplier, filters) => {
+        reads.push(supplier);
+        assert.equal(supplier, domain);
+        return linkedIds.filter(id => !filters.source_id || id > filters.source_id.slice(3))
+          .slice(0, Number(filters.limit)).map(source_id => ({ source_id }));
+      },
       supplierRequest: async (table, method, filters, update) => {
         assert.equal(table, "ahim_supplier_sites");
         assert.equal(filters.shop_domain, "eq.shop.example");
         assert.equal(filters.removed_at, "is.null");
+        if (method === "GET" && !filters.domain) {
+          return [...rows.values()].filter(row => ["queued", "running"].includes(row.state)).map(row => ({ ...row }));
+        }
         const row = rows.get(filters.domain.slice(3));
         if (!row) return [];
         if (method === "GET") return [{ ...row }];
@@ -47,6 +66,8 @@ test("supplier scans start immediately and renew daily monitoring after success 
         const busy = row.state === "queued" || row.state === "running";
         if (filters.state === "not.in.(queued,running)" && busy) return [];
         if (filters.baseline_at && filters.baseline_at !== "eq." + row.baseline_at) return [];
+        if (filters.run_kind && filters.run_kind !== "eq." + row.run_kind) return [];
+        if (filters.pull_started_at && filters.pull_started_at !== "eq." + row.pull_started_at) return [];
         if (filters.state === "in.(queued,running)" && !busy) return [];
         Object.assign(row, update);
         return [{ ...row }];
@@ -87,26 +108,42 @@ test("supplier scans start immediately and renew daily monitoring after success 
   assert.equal(requests[0].filters.baseline_at, "eq." + baseline);
 
   await callbacks[0]();
-  assert.deepEqual(reads, [domain]);
+  assert.deepEqual(reads, [domain, domain, domain, domain]);
+  assert.deepEqual(refreshed, linkedIds);
   assert.equal(site.phase, "catalog");
   assert.equal(rows.get(otherDomain).state, "queued");
-
-  await sites.startQueuedSupplierScan(domain);
   assert.equal(site.state, "complete");
   assert.equal(Date.parse(site.next_monitor_at) - Date.parse(site.finished_at), 24 * 60 * 60 * 1000);
+
+  rows.delete(otherDomain);
+  Object.assign(site, { state: "queued", phase: "linked", linked_cursor: "", next_monitor_at: null, attempts: 0 });
+  slow = true;
+  refreshed.length = 0;
+  await sites.processCatalogJobs();
+  assert.equal(site.state, "queued");
+  assert.equal(site.phase, "linked");
+  assert.equal(site.linked_cursor, "04");
+  assert.ok(site.pull_sampled_at);
+  assert.deepEqual(refreshed, linkedIds.slice(0, 4));
+
+  slow = false;
+  elapsed = 0;
+  await sites.processCatalogJobs();
+  assert.equal(site.state, "complete");
+  assert.deepEqual(refreshed, linkedIds);
 
   // The scheduled job clears its due date while the current scan is being processed.
   Object.assign(site, { state: "queued", next_monitor_at: null, attempts: 0 });
   sourceUnavailable = true;
   for (let expectedAttempts = 1; expectedAttempts <= 2; expectedAttempts++) {
-    await sites.startQueuedSupplierScan(domain);
+    await sites.processCatalogJobs();
     assert.equal(site.state, "queued");
     assert.equal(site.attempts, expectedAttempts);
     assert.equal(site.next_monitor_at, null);
     site.lease_until = new Date(Date.now() - 1000).toISOString();
   }
   const start = Date.now();
-  await sites.startQueuedSupplierScan(domain);
+  await sites.processCatalogJobs();
   assert.equal(site.state, "failed");
   assert.equal(site.monitor_hours, 24);
   const next = Date.parse(site.next_monitor_at);
@@ -117,7 +154,7 @@ test("supplier scans start immediately and renew daily monitoring after success 
   rows.set(fresh.domain, fresh);
   sourceUnavailable = false;
   await sites.queuePull(fresh, true, [], {});
-  await sites.startQueuedSupplierScan(fresh.domain);
+  await sites.processCatalogJobs();
   assert.equal(fresh.state, "complete");
   assert.equal(fresh.monitor_hours, 24);
   assert.equal(Date.parse(fresh.next_monitor_at) - Date.parse(fresh.finished_at), 24 * 60 * 60 * 1000);

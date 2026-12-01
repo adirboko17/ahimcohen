@@ -28,7 +28,7 @@ async function monitorDisplay(site: Site): Promise<Site> {
   if (site.run_kind !== "monitor" || site.phase !== "linked" || !["queued", "running"].includes(site.state)) return site;
   try {
     const { checked, total } = await countLinkedProgress(site.domain, site.linked_cursor);
-    return { ...site, pull_checked: checked, pull_total: total, pull_sampled_at: new Date().toISOString() };
+    return { ...site, pull_checked: checked, pull_total: total };
   } catch {
     return { ...site, pull_total: null };
   }

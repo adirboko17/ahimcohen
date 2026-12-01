@@ -155,7 +155,8 @@ function MonitorProgress({ progress }: { progress: PullStatus }) {
       setBaseline({ checked, sampledAt });
   }, [progress.phase, baseline, checked, sampledAt]);
   const indexing = progress.phase === "index";
-  const stage = indexing ? "איתור מוצרים" : progress.phase === "linked" ? "בדיקת מוצרים מקושרים" : "סריקת הקטלוג";
+  const checkingStock = progress.phase === "linked";
+  const stage = checkingStock ? "בדיקת מלאי, מידות וצבעים" : "איתור מוצרים חדשים";
   const fmt = (n: number) => n.toLocaleString("he-IL");
   const unit = indexing ? "אוספים" : "מוצרים";
   const count = total !== null ? `נבדקו ${fmt(checked)} מתוך ${fmt(total)} ${unit}` :
@@ -166,6 +167,7 @@ function MonitorProgress({ progress }: { progress: PullStatus }) {
     total === null ? "הזמן יוערך כשמספר המוצרים יהיה ידוע" :
     estimatedTime(secondsLeft, "השלב") || "אומדן הזמן יופיע אחרי מדידת הקצב";
   return <div className="supplier-monitor-progress">
+    {!checkingStock && <span>בדיקת המלאי במוצרים המקושרים הסתיימה</span>}
     <strong>{stage}</strong>
     {percent !== null && <bdi className="supplier-monitor-percent">{percent}%</bdi>}
     {percent !== null && <progress aria-label={stage} max={total!} value={checked} aria-valuetext={count} />}

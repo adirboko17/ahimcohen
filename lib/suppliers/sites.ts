@@ -12,6 +12,8 @@ import { markScanError, previews, savePreview, shopFilter, supplierRequest } fro
 const sitesTable = "ahim_supplier_sites";
 const dailyMonitorHours = 24;
 const nextDailyMonitorAt = (now: number) => new Date(now + dailyMonitorHours * 60 * 60 * 1000).toISOString();
+const monitorWorkWindowMs = 45_000;
+const maxMonitorRounds = 12;
 // The staging index is only needed by the worker. Keep it out of admin responses and client props.
 const publicColumns = "domain,removed_at,platform,currency,monitor_hours,next_monitor_at,last_monitor_ok,baseline_at,run_kind,phase,linked_cursor,index_group,index_page,categories,mappings,selection,pull_all,percent,state,cursor_page,page_count,pulled,pull_started_at,pull_sampled_at,pull_checked,pull_total,issues,last_error,discovered_at,finished_at,lease_until,attempts";
 const where = (domain: string) => ({ ...shopFilter(), domain: "eq." + domain, removed_at: "is.null" });
@@ -65,14 +67,16 @@ export async function removeSite(domain: string) {
 }
 export async function queueMonitorScan(site: Site) {
   if (!site.baseline_at) throw new Error("יש להשלים משיכת קטלוג ראשונה לפני סריקה ידנית.");
+  const startedAt = new Date().toISOString();
   const rows = await updateSite(site.domain, {
     state: "queued", run_kind: "monitor", phase: "linked", monitor_hours: dailyMonitorHours,
     linked_cursor: "", index_group: 0, index_page: 1, source_index: {},
     cursor_page: 1, page_count: 0, pulled: 0, pull_checked: 0, pull_total: null,
-    pull_started_at: new Date().toISOString(), pull_sampled_at: null, finished_at: null,
+    pull_started_at: startedAt, pull_sampled_at: null, finished_at: null,
     issues: [], last_error: null, attempts: 0, lease: null, lease_until: null, next_monitor_at: null,
   }, { baseline_at: "eq." + site.baseline_at, state: "not.in.(queued,running)", select: "domain" });
   if (!rows.length) throw new Error("כבר מתבצעת סריקה או שמצב הקטלוג השתנה. רעננו את המסך.");
+  return startedAt;
 }
 export async function queuePull(site: Site, all: boolean, ids: string[], mappings: Record<string, string[]>) {
   if (!site.discovered_at || (!all && !ids.length) || ids.some((id) => !site.categories.some((c) => c.id === id)))
@@ -127,7 +131,8 @@ export async function setPercent(domain: string, percent: number) {
   if (!Number.isFinite(percent) || percent < -100) throw new Error("אחוז שינוי לא תקין.");
   await updateSite(domain, { percent });
 }
-async function runPage(domain: string, onStockApplied: () => void) {
+type CatalogJob = Pick<Site, "domain" | "run_kind"> & { pull_started_at?: string | null };
+async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStockApplied: () => void) {
   const token = randomUUID();
   const lease = () => new Date(Date.now() + 180000).toISOString();
   const [site] = await updateSite(
@@ -136,12 +141,14 @@ async function runPage(domain: string, onStockApplied: () => void) {
     {
       state: "in.(queued,running)",
       or: `(lease_until.is.null,lease_until.lt.${new Date().toISOString()})`,
+      ...(run_kind && { run_kind: "eq." + run_kind }),
+      ...(pull_started_at !== undefined && { pull_started_at: pull_started_at ? "eq." + pull_started_at : "is.null" }),
     },
   );
   if (!site) return false;
   const owned = { lease: "eq." + token };
   try {
-    const firstPage = site.cursor_page === 1 && (site.phase === "linked" || site.platform === "woo" ||
+    const firstPage = site.phase !== "linked" && site.cursor_page === 1 && (site.platform === "woo" ||
       (site.phase === "index" && site.index_group === 0 && site.index_page === 1));
     if (firstPage && site.pull_started_at && (!site.discovered_at || Date.parse(site.discovered_at) < Date.parse(site.pull_started_at))) {
       const source = site.platform === "shopify"
@@ -166,11 +173,14 @@ async function runPage(domain: string, onStockApplied: () => void) {
           if (!site.excluded_ids?.includes(row.source_id))
             issues.push({ id: row.source_id, title: row.snapshot.title, image: row.snapshot.images[0], message: message(e) });
         }
-        if (!(await updateSite(domain, { linked_cursor: row.source_id, issues }, { ...owned, select:"domain" })).length) return false;
+        if (!(await updateSite(domain, { linked_cursor: row.source_id, issues, pull_sampled_at: new Date().toISOString() },
+          { ...owned, select:"domain" })).length) return false;
       }
-      await updateSite(domain, { state:"queued", phase: linked.length === 4 ? "linked" : site.platform === "shopify" ? "index" : "catalog",
-        lease:null, lease_until:null, attempts:0 }, owned);
-      return true;
+      const nextPhase = linked.length === 4 ? "linked" : site.platform === "shopify" ? "index" : "catalog";
+      const saved = await updateSite(domain, { state: "queued", phase: nextPhase,
+        ...(nextPhase === "linked" ? {} : { pull_sampled_at: null }),
+        lease: null, lease_until: null, attempts: 0, last_error: null }, { ...owned, select: "domain" });
+      return saved.length > 0;
     }
     const read = await sourceReader(domain);
     if (site.phase === "index") {
@@ -304,31 +314,38 @@ async function runPage(domain: string, onStockApplied: () => void) {
     return false;
   }
 }
-export async function startQueuedSupplierScan(domain: string) {
+async function processScanBatches(jobs: CatalogJob[]) {
   let stockApplied = false;
+  const deadline = Date.now() + monitorWorkWindowMs;
   try {
-    await runPage(domain, () => { stockApplied = true; });
+    let roundJobs = jobs;
+    for (let round = 0; roundJobs.length && round < maxMonitorRounds; round++) {
+      const more: CatalogJob[] = [];
+      for (const job of roundJobs) {
+        if (round > 0 && Date.now() >= deadline) return;
+        if (await runPage(job, () => { stockApplied = true; }) && job.run_kind === "monitor") more.push(job);
+      }
+      roundJobs = more;
+    }
   } finally {
     if (stockApplied) revalidateTag("shop-catalog");
   }
 }
+export function startQueuedSupplierScan(domain: string, startedAt: string) {
+  return processScanBatches([{ domain, run_kind: "monitor", pull_started_at: startedAt }]);
+}
 // Each page is a durable checkpoint. Another server can resume an expired lease.
 export async function processCatalogJobs() {
-  const due = await supplierRequest<Pick<Site, "domain">>(sitesTable, "GET", {
+  const due = await supplierRequest<CatalogJob>(sitesTable, "GET", {
     ...shopFilter(),
-    select: "domain",
+    select: "domain,run_kind,pull_started_at",
     removed_at: "is.null",
     state: "in.(queued,running)",
     or: `(lease_until.is.null,lease_until.lt.${new Date().toISOString()})`,
     order: "domain",
   });
-  let stockApplied = false;
-  try {
-    await processNextImport();
-    for (const site of due) await runPage(site.domain, () => { stockApplied = true; });
-  } finally {
-    if (stockApplied) revalidateTag("shop-catalog");
-  }
+  await processNextImport();
+  await processScanBatches(due);
 }
 let active: Promise<void> | undefined;
 export function wakeCatalogWorker() {

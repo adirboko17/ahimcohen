@@ -108,7 +108,9 @@ export function monitorStageProgress(site: MonitorStage, collections: number, ba
   // Only the linked phase starts at the beginning of the run. Later phases need their own samples.
   const start = site.phase === "linked" ? { checked: 0, sampledAt: Date.parse(site.pull_started_at ?? "") } : baseline;
   const percent = total === null || total === 0 ? null : Math.min(100, Math.floor(100 * checked / total));
-  const secondsLeft = total !== null && start ? remainingSeconds(checked - start.checked, total - checked, sampledAt - start.sampledAt) : null;
+  const enoughSamples = site.phase !== "linked" || checked >= 12;
+  const secondsLeft = total !== null && start && enoughSamples
+    ? remainingSeconds(checked - start.checked, total - checked, sampledAt - start.sampledAt) : null;
   return { checked, total, percent, secondsLeft, sampledAt };
 }
 export const supplierKey = (domain: string) => (domain === "redback.co.il" ? "redback" : domain);
