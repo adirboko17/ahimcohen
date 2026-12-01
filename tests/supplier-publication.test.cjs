@@ -253,6 +253,30 @@ test("removing a supplier product from the site preserves its Shopify link and p
   assert.equal((await f.api.refreshLinkedProduct(f.row, true)).live, true);
 });
 
+test("manual stock stays put and manual variations ignore added or removed supplier rows", () => {
+  const f = fixture();
+  const held = f.product.variants.nodes[0];
+  held.manualStock = { jsonValue: true };
+  held.inventoryPolicy = "DENY";
+  held.sellableOnlineQuantity = 0;
+  held.availability.value = "out_of_stock";
+  const plan = f.api.stockPlan(f.product, f.fresh);
+  assert.equal(plan[0].changed, false);
+  assert.equal(plan[0].before, false);
+  assert.equal(plan[0].after, false);
+  assert.equal(plan[0].sellable, false);
+  assert.equal(plan[1].changed, true);
+
+  f.product.manualVariations = { jsonValue: true };
+  f.product.variants.nodes.push({ id: "extra", source: null, price: "10.00", inventoryPolicy: "CONTINUE",
+    inventoryItem: { tracked: true }, sellableOnlineQuantity: 0, selectedOptions: [{ name: "Size", value: "9" }],
+    availability: { value: "in_stock" }, sku: "" });
+  f.fresh.variants.pop();
+  const manual = f.api.stockPlan(f.product, f.fresh);
+  assert.deepEqual(manual.map(item => item.id), ["variant-1", "variant-2"]);
+  assert.equal(manual[0].changed, false);
+});
+
 test("removal checks the supplier link and queued publication and reports Shopify user errors", async () => {
   const f = fixture();
   f.state.onSite = true;

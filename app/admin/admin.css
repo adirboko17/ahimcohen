@@ -128,7 +128,7 @@
 .admin-editor { --form-padding: clamp(14px, 2.2vw, 24px); }
 .admin-bundle-editor { scroll-margin-block-start: 86px; }
 .admin-bundle-editor-header {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
   padding: 12px var(--form-padding); border-block-end: 1px solid var(--admin-border);
 }
 .admin-bundle-editor-header h2 { margin: 0; font-size: 21px; }
@@ -246,6 +246,23 @@ div.admin-product-suggestions { padding: 14px; color: var(--muted); }
 .admin-remove {
   padding: 7px; border: 0; background: none; color: var(--red); text-decoration: underline;
   text-underline-offset: 3px; font-weight: 700;
+}
+.admin-stock-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-stock-actions button[aria-pressed="true"] { background: var(--yellow-soft); border-color: #e5dbb3; }
+.admin-variation-axes, .admin-variation-list { display: grid; gap: 10px; }
+.admin-variation-list { max-height: 520px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.admin-variation-axis, .admin-variation-row {
+  display: grid; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--admin-border); border-radius: 8px; background: #fff;
+}
+.admin-variation-axis h3 { margin: 0; font-size: 15px; }
+.admin-variation-values { display: flex; flex-wrap: wrap; gap: 6px; }
+.admin-variation-values label { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.admin-variation-values input { width: 128px; height: 36px; padding-inline: 10px; }
+.admin-variation-row { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; }
+.admin-variation-row strong { overflow-wrap: anywhere; }
+.admin-variation-row .admin-check { min-height: 36px; }
+@media (max-width: 640px) {
+  .admin-variation-row { grid-template-columns: 1fr; }
 }
 
 .admin-bundle-tiers, .admin-bundle-tier { display: grid; gap: 12px; min-width: 0; }

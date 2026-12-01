@@ -292,9 +292,11 @@ test("editing prices preserves variant identities and updates only the selected 
     "./sale-price-guard": { withProductPriceEdit: async (_, edit) => edit() },
     "@/lib/shopify/admin-bundles": { async adminGraphQL(query, vars) {
     if (query.includes("query EditableProduct")) return { productByIdentifier: {
-      id: productId, title: "Original", description: "Previous description", status: "ACTIVE", variants: { nodes: [
-        { id: variantId, price: "80.00", compareAtPrice: "100.00", sku: "old" },
-        { id: otherVariant, price: "90.00", compareAtPrice: null, sku: "kept" },
+      id: productId, title: "Original", description: "Previous description", status: "ACTIVE",
+      options: [{ id: "gid://shopify/ProductOption/1", name: "Title", optionValues: [{ id: "gid://shopify/ProductOptionValue/1", name: "Default Title" }] }],
+      variants: { nodes: [
+        { id: variantId, title: "Default", price: "80.00", compareAtPrice: "100.00", sku: "old", selectedOptions: [{ name: "Title", value: "Default Title" }], inventoryPolicy: "DENY", sellableOnlineQuantity: 0, inventoryItem: { id: "gid://shopify/InventoryItem/1", tracked: false } },
+        { id: otherVariant, title: "Default", price: "90.00", compareAtPrice: null, sku: "kept", selectedOptions: [{ name: "Title", value: "Default Title" }], inventoryPolicy: "DENY", sellableOnlineQuantity: 0, inventoryItem: { id: "gid://shopify/InventoryItem/2", tracked: false } },
       ], pageInfo: { hasNextPage: false } },
     } };
     writes.push(vars);
@@ -328,7 +330,9 @@ test("editing prices preserves variant identities and updates only the selected 
 test("a sale price is saved after the variation is excluded and the original price survives a failed check", async () => {
   for (const rejectEligibility of [false, true]) {
     const events = [];
-    const row = { id: variantId, title: "Default", price: "100.00", compareAtPrice: null, sku: "" };
+    const row = { id: variantId, title: "Default", price: "100.00", compareAtPrice: null, sku: "",
+      selectedOptions: [{ name: "Title", value: "Default Title" }], inventoryPolicy: "DENY", sellableOnlineQuantity: 0,
+      inventoryItem: { id: "gid://shopify/InventoryItem/1", tracked: false } };
     const module = load("lib/admin/edit-product.ts", {
       "./promotions": { saleExclusionCollections: async () => [parentCollection] },
       "./sale-price-guard": {
@@ -347,6 +351,7 @@ test("a sale price is saved after the variation is excluded and the original pri
       "@/lib/shopify/admin-bundles": { async adminGraphQL(query, vars) {
         if (query.includes("query EditableProduct")) return { productByIdentifier: {
           id: productId, title: "Product", description: "", status: "ACTIVE",
+          options: [{ id: "gid://shopify/ProductOption/1", name: "Title", optionValues: [{ id: "gid://shopify/ProductOptionValue/1", name: "Default Title" }] }],
           variants: { nodes: [{ ...row }], pageInfo: { hasNextPage: false } },
         } };
         assert.match(query, /mutation SaveProductVariants/);

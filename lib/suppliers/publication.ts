@@ -87,20 +87,26 @@ export function stockPlan(product: SupplierShopifyProduct, fresh: SupplierProduc
   const outline = fresh.domain === outlineDomain;
   const modelSku = outline ? outlineModelSku(fresh.id, product.title) : undefined;
   const source = new Map(fresh.variants.map(v => [v.id, v]));
-  const variants = product.variants.nodes;
-  const linked = new Set(variants.map(variant => variant.source?.value));
-  if (!source.size || source.size !== fresh.variants.length || linked.size !== variants.length ||
-    [...source.keys()].some(id => !linked.has(id))) {
-    throw new Error("רשימת הווריאציות השתנתה. יש לבדוק את ההתאמה לפני עדכון המלאי.");
+  const manualVariations = product.manualVariations?.jsonValue === true;
+  const variants = manualVariations
+    ? product.variants.nodes.filter(variant => source.has(variant.source?.value ?? ""))
+    : product.variants.nodes;
+  if (!manualVariations) {
+    const linked = new Set(product.variants.nodes.map(variant => variant.source?.value));
+    if (!source.size || source.size !== fresh.variants.length || linked.size !== product.variants.nodes.length ||
+      [...source.keys()].some(id => !linked.has(id))) {
+      throw new Error("רשימת הווריאציות השתנתה. יש לבדוק את ההתאמה לפני עדכון המלאי.");
+    }
   }
-  return variants.map(variant => {
+  return variants.flatMap(variant => {
     const match = source.get(variant.source?.value ?? "");
     // Older imports may contain zero-priced, disabled sizes that the supplier has since removed.
     if (!match && (!variant.source?.value || !variant.price || Number(variant.price) !== 0 ||
       variant.inventoryPolicy !== "DENY" || variant.sellableOnlineQuantity !== 0)) {
+      if (manualVariations) return [];
       throw new Error("רשימת הווריאציות השתנתה. יש לבדוק את ההתאמה לפני עדכון המלאי.");
     }
-    if (match && (variant.selectedOptions.length !== Object.keys(match.options).length ||
+    if (!manualVariations && match && (variant.selectedOptions.length !== Object.keys(match.options).length ||
       variant.selectedOptions.some(option => match.options[option.name] !== option.value))) {
       throw new Error("מידה או צבע אינם תואמים לווריאציה המקושרת.");
     }
@@ -108,15 +114,18 @@ export function stockPlan(product: SupplierShopifyProduct, fresh: SupplierProduc
     const available = match?.available ?? false;
     const policy = available ? "CONTINUE" : "DENY";
     const value = available ? "in_stock" : "out_of_stock";
-    const before = variant.availability?.value === "in_stock" ? true : variant.availability?.value === "out_of_stock" ? false : null;
+    const manualStock = variant.manualStock?.jsonValue === true;
+    const siteAvailable = variant.inventoryPolicy === "CONTINUE" || variant.sellableOnlineQuantity > 0;
+    const before = manualStock ? siteAvailable : variant.availability?.value === "in_stock" ? true : variant.availability?.value === "out_of_stock" ? false : null;
     const sku = outline ? modelSku : match?.sku;
-    return {
+    return [{
       id: variant.id, policy, value,
       ...(variant.manualSku?.jsonValue !== true && typeof sku === "string" && sku !== (variant.sku ?? "") ? { supplierSku: sku } : {}),
-      options: match?.options ?? Object.fromEntries(variant.selectedOptions.map(option => [option.name, option.value])), before, after: available,
-      changed: variant.inventoryPolicy !== policy || variant.availability?.value !== value,
-      sellable: available || variant.sellableOnlineQuantity > 0,
-    };
+      options: match?.options ?? Object.fromEntries(variant.selectedOptions.map(option => [option.name, option.value])),
+      before, after: manualStock ? siteAvailable : available,
+      changed: !manualStock && (variant.inventoryPolicy !== policy || variant.availability?.value !== value),
+      sellable: manualStock ? siteAvailable : available || variant.sellableOnlineQuantity > 0,
+    }];
   });
 }
 

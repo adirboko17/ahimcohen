@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AdminForm, AdminProductField } from "@/components/AdminControls";
+import { AdminForm, AdminProductField, sendAdminCommand } from "@/components/AdminControls";
+import { ProductVariationEditor } from "./ProductVariationEditor";
 import type { readEditableProduct } from "@/lib/admin/edit-product";
 
 type Product = Awaited<ReturnType<typeof readEditableProduct>>;
@@ -9,17 +10,20 @@ const endpoint = "/admin/products/edit";
 
 export function ExistingProductEditor({ initialId }: { initialId?: string }) {
   const [handle, setHandle] = useState(initialId ?? "");
+  const [picker, setPicker] = useState(0);
+  const [notice, setNotice] = useState("");
   return <div className="admin-records">
+    {notice && <p className="admin-feedback" data-ok="true" role="status">{notice}</p>}
     <section className="admin-panel admin-editor admin-form">
       <div className="admin-fields">
-        <AdminProductField initialId={initialId} onSelection={setHandle} />
+        <AdminProductField key={picker} initialId={handle} onSelection={id => { setNotice(""); setHandle(id); }} />
       </div>
     </section>
-    {handle && <ProductEditor key={handle} handle={handle} />}
+    {handle && <ProductEditor key={handle} handle={handle} onDeleted={message => { setHandle(""); setPicker(current => current + 1); setNotice(message); }} />}
   </div>;
 }
 
-function ProductEditor({ handle }: { handle: string }) {
+function ProductEditor({ handle, onDeleted }: { handle: string; onDeleted: (message: string) => void }) {
   const [product, setProduct] = useState<Product>();
   const [variantId, setVariantId] = useState("");
   const [error, setError] = useState("");
@@ -60,7 +64,10 @@ function ProductEditor({ handle }: { handle: string }) {
   const identity = <><input type="hidden" name="handle" value={handle} /><input type="hidden" name="productId" value={product.id} /></>;
   return <>
     <section className="admin-panel admin-editor" aria-labelledby="product-details-title">
-      <header className="admin-bundle-editor-header"><h2 id="product-details-title">פרטי המוצר</h2></header>
+      <header className="admin-bundle-editor-header">
+        <h2 id="product-details-title">פרטי המוצר</h2>
+        <DeleteProductButton productId={product.id} title={product.title} handle={handle} onDeleted={onDeleted} />
+      </header>
       <AdminForm section="edit-product" operation="details" endpoint={endpoint} onSaved={reload} submitLabel="שמירת פרטי מוצר">
         {identity}
         <input type="hidden" name="originalTitle" value={product.title} />
@@ -93,5 +100,33 @@ function ProductEditor({ handle }: { handle: string }) {
       </AdminForm>
       {saving && <p className="admin-hint" role="status">שמירת מחיר מבצע עשויה לקחת כדקה עד ש־Shopify מעדכנת את הזכאות להנחות.</p>}
     </section>}
+    <ProductVariationEditor product={product} handle={handle} onSaved={reload} />
   </>;
+}
+
+function DeleteProductButton({ productId, title, handle, onDeleted }: { productId: string; title: string; handle: string; onDeleted: (message: string) => void }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  return <div className="admin-row-remove">
+    <button type="button" className="admin-remove" disabled={pending} onClick={async () => {
+      if (pending || !window.confirm(`למחוק את "${title}" מהחנות? המחיקה מסירה את המוצר ואת כל הווריאציות שלו.`)) return;
+      const data = new FormData();
+      data.set("section", "edit-product");
+      data.set("operation", "delete");
+      data.set("handle", handle);
+      data.set("productId", productId);
+      setPending(true);
+      setError("");
+      try {
+        const outcome = await sendAdminCommand(data, endpoint);
+        if (outcome.ok) onDeleted(outcome.message);
+        else setError(outcome.message);
+      } catch {
+        setError("מחיקת המוצר נכשלה. נסו שוב.");
+      } finally {
+        setPending(false);
+      }
+    }}>{pending ? "מוחקים…" : "מחיקת מוצר"}</button>
+    {error && <span className="admin-feedback" role="alert">{error}</span>}
+  </div>;
 }

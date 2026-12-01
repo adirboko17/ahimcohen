@@ -221,6 +221,7 @@ export type SupplierShopifyProduct = {
   description: string;
   manualTitle?: { jsonValue: boolean } | null;
   manualDescription?: { jsonValue: boolean } | null;
+  manualVariations?: { jsonValue: boolean } | null;
   collections: Connection<{ id: string }>;
   media: Connection<Media>;
   variants: Connection<{
@@ -233,6 +234,7 @@ export type SupplierShopifyProduct = {
     syncedPrice?: { jsonValue: { regular: number; price: number } } | null;
     manualPrice?: { jsonValue: boolean } | null;
     manualSku?: { jsonValue: boolean } | null;
+    manualStock?: { jsonValue: boolean } | null;
     price: string;
     compareAtPrice: string | null;
     sku: string;
@@ -244,7 +246,8 @@ const variantFields = `id sku price compareAtPrice inventoryPolicy inventoryItem
       source:metafield(namespace:"ahim_supplier",key:"variant_id"){value} availability:metafield(namespace:"ahim_supplier",key:"source_availability"){value}
       syncedPrice:metafield(namespace:"ahim_supplier",key:"synced_price"){jsonValue}
       manualPrice:metafield(namespace:"ahim_admin",key:"manual_price"){jsonValue}
-      manualSku:metafield(namespace:"ahim_admin",key:"manual_sku"){jsonValue}`;
+      manualSku:metafield(namespace:"ahim_admin",key:"manual_sku"){jsonValue}
+      manualStock:metafield(namespace:"ahim_admin",key:"manual_stock"){jsonValue}`;
 const draftPage = "pageInfo{hasNextPage endCursor}";
 const mediaFields = "id status alt ... on MediaImage{image{url}}";
 
@@ -254,6 +257,7 @@ export async function readDraft(identifier: { id: string } | { handle: string })
     productByIdentifier(identifier:$identifier){id status title vendor tags description source:metafield(namespace:"ahim_supplier",key:"product_id"){value}
     manualTitle:metafield(namespace:"ahim_admin",key:"manual_title"){jsonValue}
     manualDescription:metafield(namespace:"ahim_admin",key:"manual_description"){jsonValue}
+    manualVariations:metafield(namespace:"ahim_admin",key:"manual_variations"){jsonValue}
     collections(first:40){${draftPage} nodes{id}} media(first:40){${draftPage} nodes{${mediaFields}}}
     variants(first:50){${draftPage} nodes{${variantFields}}}}}`,
     { identifier },
