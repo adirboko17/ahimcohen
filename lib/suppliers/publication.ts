@@ -268,6 +268,57 @@ async function recoverStockUpdate(domain: string, id: string, product: SupplierS
   if (applied) onStockApplied();
 }
 
+function scanLinkedSource(row: Preview) {
+  const model = row.draft_snapshot ?? row.snapshot;
+  return model.wooFamily ? rescanWooModel(model) : row.snapshot.platform === "shopify" ? rescanShopify(model) :
+    row.snapshot.domain || !isPilotId(row.source_id) ? scanWooProduct(productDomain(row.snapshot), row.source_id) : scanRedback(row.source_id);
+}
+
+export type SupplierChangePreview = {
+  live: boolean; gone: boolean; manual: boolean; total: number;
+  removed: string[]; retired: string[]; soldOut: string[]; restocked: string[]; added: string[]; renamed: { from: string; to: string }[];
+};
+
+// Read-only: what "rescan and approve" would change on the linked Shopify product.
+export async function previewSupplierChanges(row: Preview): Promise<SupplierChangePreview> {
+  const id = row.shopify_product_id!;
+  const [fresh, [channel], product] = await Promise.all([
+    scanLinkedSource(row).catch((error: unknown) => {
+      if (error instanceof SupplierProductUnavailable) return null;
+      throw error;
+    }), publicationStates([id]), readDraft({ id }),
+  ]);
+  if (!product || !channel) throw new Error("לא ניתן לאמת את הקישור בין המוצר לספק.");
+  verifySupplierLink(row, product);
+  const nodes = product.variants.nodes;
+  const names = nodes[0]?.selectedOptions.map(option => option.name) ?? [];
+  const shopLabel = (variant: typeof nodes[number]) => variant.selectedOptions.map(option => option.value).join(" · ");
+  const label = (options: Record<string, string>) =>
+    (names.every(name => name in options) ? names.map(name => options[name]) : Object.values(options)).join(" · ");
+  const inStock = (variant: typeof nodes[number]) => variant.inventoryPolicy === "CONTINUE" || variant.sellableOnlineQuantity > 0;
+  const followsSupplier = (variant: typeof nodes[number]) => variant.manualStock?.jsonValue !== true;
+  const source = new Map((fresh?.variants ?? []).map(variant => [variant.id, variant]));
+  const linked = new Map(nodes.map(variant => [variant.source?.value ?? "", variant]));
+  const unmatched = nodes.filter(variant => !source.has(variant.source?.value ?? ""));
+  return {
+    live: channel.status === "ACTIVE" && channel.onSite,
+    gone: !fresh,
+    manual: product.manualVariations?.jsonValue === true,
+    total: nodes.length,
+    removed: fresh ? unmatched.filter(variant => followsSupplier(variant) && inStock(variant)).map(shopLabel) : [],
+    retired: fresh ? unmatched.filter(variant => !inStock(variant)).map(shopLabel) : [],
+    soldOut: nodes.filter(variant => followsSupplier(variant) && inStock(variant) &&
+      (!fresh || source.get(variant.source?.value ?? "")?.available === false)).map(shopLabel),
+    restocked: nodes.filter(variant => followsSupplier(variant) && !inStock(variant) &&
+      source.get(variant.source?.value ?? "")?.available === true).map(shopLabel),
+    added: (fresh?.variants ?? []).filter(variant => !linked.has(variant.id)).map(variant => label(variant.options)),
+    renamed: (fresh?.variants ?? []).flatMap(variant => {
+      const current = linked.get(variant.id);
+      return current && !sameOptions(current, variant.options) ? [{ from: shopLabel(current), to: label(variant.options) }] : [];
+    }),
+  };
+}
+
 export async function refreshLinkedProduct(row: Preview, publish: boolean,
   monitor?: { startedAt: string | null; onStockApplied: () => void }, scanned?: SupplierProduct) {
   if (publish && row.review_state === "ignored") throw new Error(supplierImportExcluded);
@@ -277,9 +328,8 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean,
     const model = row.draft_snapshot ?? row.snapshot;
     let gone = false;
     const [fresh, [channelProduct], product] = await Promise.all([
-      (model.wooFamily ? rescanWooModel(model) : scanned && scanned.id === row.source_id && !!scanned.workerFamily === !!row.draft_snapshot?.workerFamily ? Promise.resolve(scanned) :
-        row.snapshot.platform === "shopify" ? rescanShopify(model) :
-          row.snapshot.domain || !isPilotId(row.source_id) ? scanWooProduct(productDomain(row.snapshot),row.source_id) : scanRedback(row.source_id))
+      (!model.wooFamily && scanned && scanned.id === row.source_id && !!scanned.workerFamily === !!row.draft_snapshot?.workerFamily
+        ? Promise.resolve(scanned) : scanLinkedSource(row))
         .catch((error: unknown) => {
           if (!(error instanceof SupplierProductUnavailable)) throw error;
           gone = true;

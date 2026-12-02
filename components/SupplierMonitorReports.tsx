@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { SupplierProductCard } from "@/lib/suppliers/product-card";
 import { IgnoreSuggestion } from "./SupplierCatalog";
 import { SupplierPreview } from "./SupplierPreview";
+import { SupplierCategoryPicker } from "./SupplierCategoryPicker";
 import { IconPackages, IconSearch } from "./icons";
 import { type MonitorReport } from "@/lib/suppliers/catalog-model";
 
@@ -229,6 +230,12 @@ export function SupplierMonitorReports({ domain, newCount, stockCount }: {
                 onClick={() => void queueImport(item.id)} aria-label={(queued ? (item.intent === "draft" ? "בתור לייבוא · " : "בתור לפרסום · ") : "פרסם באתר · ") + item.title}>
                 {queued ? (item.intent === "draft" ? "בתור לייבוא" : "בתור לפרסום") : "פרסם באתר"}
               </button>
+              {!queued && <SupplierCategoryPicker domain={domain} id={item.id} title={item.title} image={item.image ?? undefined}
+                disabled={submitting} onPublished={message => {
+                  setNotice({ text: item.title + " · " + message, ok: true });
+                  setReload(previous => previous + 1);
+                  router.refresh();
+                }} />}
               <button type="button" className="btn btn-line" onClick={() => openProduct(item.id)} aria-label={"פרטי המוצר · " + item.title}>פרטי המוצר</button>
               {!queued && <IgnoreSuggestion domain={domain} id={item.id} />}
             </div>

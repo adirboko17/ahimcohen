@@ -23,7 +23,7 @@ import { excludeFromSupplierImport, queueImports, readPublicationProgress } from
 import { readMonitorReport } from "@/lib/suppliers/monitor-report";
 import { after } from "next/server";
 import { importDraft } from "@/lib/suppliers/shopify";
-import { catalogPublicationStates, refreshLinkedProduct, unpublishLinkedProduct } from "@/lib/suppliers/publication";
+import { catalogPublicationStates, previewSupplierChanges, refreshLinkedProduct, unpublishLinkedProduct } from "@/lib/suppliers/publication";
 import { explainSupplierIssue } from "@/lib/suppliers/issue-reasons";
 import { revalidateTag } from "next/cache";
 import { approveSupplierCategory, createStorefrontCategory } from "@/lib/suppliers/category-approval";
@@ -237,6 +237,22 @@ export async function POST(request: Request) {
       return Response.json({message:"המוצר הוסר מרשימת ההצעות."});
     }
     const row = await getPreview(domain, id);
+    if (action === "issue-preview") {
+      const issue = site.issues.find(i => i.id === id);
+      if (!issue) throw new Error("המוצר כבר לא ברשימת הבדיקה.");
+      try {
+        if (row?.shopify_product_id) return Response.json({ linked: await previewSupplierChanges(row) });
+        const product = site.platform === "shopify"
+          ? await readShopifyProduct(await sourceReader(domain), domain, id, site.currency!,
+            site.pull_all ? [] : site.categories.filter(c => (issue.categories || row?.category_ids || []).includes(c.id)), site.categories)
+          : await scanWooProduct(domain, id);
+        return Response.json({ catalog: { total: product.variants.length, available: product.variants.filter(v => v.available).length } });
+      } catch (error) {
+        if (error instanceof SupplierProductUnavailable) return Response.json({ catalog: { total: 0, available: 0 } });
+        const reason = explainSupplierIssue(error instanceof Error ? error.message : "");
+        return Response.json({ blocked: { title: reason.title, detail: reason.detail, technical: reason.technical } });
+      }
+    }
     if (action === "issue-add" || action === "issue-remove") {
       const issue = site.issues.find(i => i.id === id);
       if (!issue || String(form.get("run") || "") !== (site.pull_started_at || "") ||

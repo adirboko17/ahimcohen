@@ -904,6 +904,53 @@ div.admin-product-suggestions { padding: 14px; color: var(--muted); }
 .supplier-dialog{box-sizing:border-box;color:inherit;direction:rtl;width:min(660px,calc(100vw - 32px));max-height:82dvh;
   margin:auto;padding:clamp(16px,3vw,26px);background:#fff;border:1px solid var(--admin-border);border-radius:12px;box-shadow:0 16px 56px #0003;overflow:auto}
 .supplier-dialog::backdrop{background:rgb(20 25 22 / .48)}
+.category-picker{width:min(820px,calc(100vw - 32px));max-height:88dvh;padding:0;display:none;overflow:hidden;border:0;border-radius:18px;
+  box-shadow:0 30px 90px rgb(17 17 17 / .3)}
+.category-picker[open]{display:flex;flex-direction:column;animation:category-picker-in .22s ease-out}
+.category-picker::backdrop{background:rgb(20 25 22 / .55);backdrop-filter:blur(3px)}
+@keyframes category-picker-in{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+.supplier-dialog.category-picker header.category-picker-head{padding:18px 22px;background:linear-gradient(135deg,#1c1d1a,#33352f);color:#fff}
+.category-picker-head .btn-line{background:transparent;color:#fff;border-color:rgb(255 255 255 / .35)}
+.category-picker-product{display:flex;align-items:center;gap:14px;min-width:0}
+.category-picker-product img{width:54px;height:54px;object-fit:cover;border-radius:12px;background:#fff}
+.category-picker-product h2{font-size:19px}
+.category-picker-product bdi{display:block;margin-top:3px;font-size:13.5px;color:rgb(255 255 255 / .75);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.category-picker-loading{padding:40px 22px;text-align:center;color:#6b6e68}
+.category-picker>p[role="alert"]{padding:20px 22px}
+.category-picker-search{display:flex;align-items:center;gap:8px;margin:16px 22px 0;padding:0 14px;border:1px solid var(--admin-border);
+  border-radius:999px;background:var(--admin-soft)}
+.category-picker-search:focus-within{border-color:#c9a400;background:#fff;box-shadow:0 0 0 3px rgb(255 212 0 / .25)}
+.category-picker-search input{flex:1;min-width:0;padding:11px 0;border:0;background:transparent;font:inherit;outline:0}
+.category-picker-body{display:grid;grid-template-columns:minmax(170px,230px) 1fr;gap:16px;min-height:0;flex:1;padding:16px 22px;overflow:hidden}
+.category-picker-parents{display:grid;align-content:start;gap:4px;overflow:auto;padding-inline-end:4px}
+.category-picker-parents button{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:0;
+  border-radius:10px;background:transparent;font:inherit;text-align:start;cursor:pointer;transition:background .15s}
+.category-picker-parents button:hover{background:var(--admin-soft)}
+.category-picker-parents button[aria-current="true"]{background:#fff6cc;font-weight:700;box-shadow:inset -3px 0 0 #ffd400}
+.category-picker-parents b{min-width:22px;padding:1px 7px;border-radius:999px;background:#1c1d1a;color:#fff;font-size:12px;text-align:center}
+.category-picker-subs{overflow:auto;padding:16px 18px;border-radius:14px;background:var(--admin-soft)}
+.category-picker-subs h3{margin:0;font-size:17px}
+.category-picker-subs p{margin:4px 0 14px;font-size:13.5px;color:#6b6e68}
+.category-picker-chips,.category-picker-results{display:flex;flex-wrap:wrap;gap:8px}
+.category-picker-results{padding:16px 22px;overflow:auto;flex:1;align-content:start}
+.category-picker-chip{display:inline-flex;align-items:center;gap:6px;padding:9px 15px;border:1px solid var(--admin-border);border-radius:999px;
+  background:#fff;font:inherit;font-size:14px;cursor:pointer;transition:transform .12s,background .15s,border-color .15s}
+.category-picker-chip:hover{border-color:#c9c9bf;transform:translateY(-1px)}
+.category-picker-chip[aria-pressed="true"]{background:#ffd400;border-color:#e6bf00;font-weight:700}
+.category-picker-chip span{color:#6b6e68}
+.category-picker-chip svg{flex:none}
+.category-picker-foot{display:grid;gap:10px;padding:14px 22px 18px;border-top:1px solid var(--admin-border);background:#fff}
+.category-picker-chosen{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13.5px}
+.category-picker-chosen>span{display:inline-flex;align-items:center;gap:4px;padding:4px 10px 4px 6px;border-radius:999px;background:#1c1d1a;color:#fff}
+.category-picker-chosen>span button{width:20px;height:20px;padding:0;border:0;border-radius:50%;background:rgb(255 255 255 / .18);
+  color:#fff;font:inherit;line-height:1;cursor:pointer}
+.category-picker-note{margin:0;font-size:13.5px;color:#8a3b12}
+.category-picker-actions{display:flex;justify-content:flex-end;gap:8px}
+@media(max-width:640px){
+  .category-picker-body{grid-template-columns:1fr;overflow:auto}
+  .category-picker-parents{display:flex;overflow-x:auto;padding-bottom:4px}
+  .category-picker-parents button{flex:none;white-space:nowrap}
+}
 .supplier-dialog header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .supplier-dialog header h2{margin:0}
 .supplier-dialog>p,.supplier-issue p{margin:10px 0;line-height:1.55}
@@ -957,6 +1004,16 @@ div.admin-product-suggestions { padding: 14px; color: var(--muted); }
 .supplier-issue-panel h3,.supplier-issue-panel>p{margin:0}
 .supplier-issue-panel>p{line-height:1.55}
 .supplier-issue-panel .supplier-issue-steps{font-weight:650}
+.supplier-change-preview{display:grid;gap:8px;padding:12px 14px;background:#fff;border:1px solid #ecdcb4;border-radius:8px}
+.supplier-change-preview h4{margin:0;font-size:15px}
+.supplier-change-preview p{margin:0;font-size:14px;line-height:1.55}
+.supplier-change-blocked{color:#8a3b12}
+.supplier-change-group strong{display:block;font-size:13.5px;margin-bottom:4px}
+.supplier-change-group strong span{font-weight:400;color:#6b6e68}
+.supplier-change-group ul{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.supplier-change-group li{padding:3px 9px;font-size:13px;background:#f5f3ee;border:1px solid #e4e0d6;border-radius:999px}
+.supplier-issue-why summary{cursor:pointer;font-size:13.5px;color:#53564f}
+.supplier-issue-why .supplier-issue-reason{margin-top:6px}
 @media(max-width:640px){.supplier-review-legend{grid-template-columns:1fr}
   .supplier-issue-actions .supplier-issue-links{margin-inline-start:0}}
 .supplier-publish-dialog{max-width:470px}

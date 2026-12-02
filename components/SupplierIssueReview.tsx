@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { explainSupplierIssue } from "@/lib/suppliers/issue-reasons";
+import type { SupplierChangePreview } from "@/lib/suppliers/publication";
 
 export type SupplierIssueState = "live" | "hidden" | "catalog" | "missing";
 
@@ -76,6 +77,77 @@ export function useSupplierIssueDecision(domain: string, id: string, run: string
   };
 }
 
+type ChangeReply =
+  | { linked: SupplierChangePreview }
+  | { catalog: { total: number; available: number } }
+  | { blocked: { title: string; detail: string; technical: string } };
+
+function ChangeGroup({ title, items }: { title: string; items: string[] }) {
+  if (!items.length) return null;
+  return <div className="supplier-change-group">
+    <strong>{title} <span>({items.length})</span></strong>
+    <ul>{items.map((item, index) => <li key={index}><bdi>{item}</bdi></li>)}</ul>
+  </div>;
+}
+
+function SupplierIssueChanges({ domain, id }: { domain: string; id: string }) {
+  const [reply, setReply] = useState<ChangeReply | { failed: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setReply(null);
+    const form = new FormData();
+    form.set("action", "issue-preview");
+    form.set("domain", domain);
+    form.set("id", id);
+    fetch("/admin/suppliers", { method: "POST", body: form })
+      .then(async response => {
+        const body = await response.json();
+        if (active) setReply(response.ok ? body : { failed: body.message });
+      })
+      .catch(() => active && setReply({ failed: "החיבור נקטע." }));
+    return () => { active = false; };
+  }, [domain, id, attempt]);
+  const retry = <button type="button" className="btn btn-line" onClick={() => setAttempt(n => n + 1)}>בדוק שוב</button>;
+  let body;
+  if (!reply) body = <p role="status">משווה עכשיו מול הספק…</p>;
+  else if ("failed" in reply) body = <p role="status">ההשוואה מול הספק נכשלה: {reply.failed} {retry}</p>;
+  else if ("blocked" in reply) body = <>
+    <p className="supplier-change-blocked"><b>הבדיקה עדיין לא תעבור:</b> {reply.blocked.title}.</p>
+    <p>{reply.blocked.detail}</p>
+    <p>אם אינכם צריכים את המוצר, לחצו „הסר מהרשימה”. אחרת אפשר לנסות שוב אחרי שהספק יתקן את המוצר אצלו.</p>
+    <details className="supplier-issue-technical"><summary>ההודעה המקורית מהמערכת</summary><bdi dir="auto">{reply.blocked.technical}</bdi></details>
+  </>;
+  else if ("catalog" in reply) body = reply.catalog.total
+    ? <p>המוצר יתווסף לקטלוג הספק באדמין עם {reply.catalog.total} מידות וצבעים ({reply.catalog.available} זמינות כרגע).
+        הוא לא יפורסם באתר עד שתבחרו לפרסם אותו.</p>
+    : <p>הספק לא מוכר את המוצר כרגע, ולכן אין מה להוסיף לקטלוג. אם אינכם צריכים אותו, לחצו „הסר מהרשימה”.</p>;
+  else {
+    const change = reply.linked;
+    const structural = change.manual ? [] : [...change.added, ...change.renamed.map(r => r.from)];
+    const none = !change.gone && !change.removed.length && !change.soldOut.length && !change.restocked.length && !structural.length;
+    body = <>
+      {change.gone && <p>הספק הוריד את המוצר או שכל המידות אזלו. כל {change.total} המידות יסומנו „אזל”.
+        המוצר יישאר באתר ויחזור למכירה כשהספק יחזיר אותו.</p>}
+      {none && <p>אין שינוי במידות, בצבעים או במלאי. הלחיצה רק תחזיר את המוצר לעדכון אוטומטי של מלאי ומחיר.</p>}
+      {!change.gone && <>
+        <ChangeGroup title="הספק הוריד אותן · יסומנו „אזל”" items={change.removed} />
+        <ChangeGroup title="אזלו אצל הספק · יסומנו „אזל”" items={change.soldOut} />
+        <ChangeGroup title="חזרו למלאי אצל הספק · יחזרו למכירה" items={change.restocked} />
+        {!change.manual && <ChangeGroup title="חדשות אצל הספק · יתווספו למוצר" items={change.added} />}
+        {!change.manual && <ChangeGroup title="השם השתנה אצל הספק · יעודכן" items={change.renamed.map(r => `${r.from} ← ${r.to}`)} />}
+        <ChangeGroup title="הספק הוריד אותן, והן כבר מסומנות „אזל” אצלכם · אין שינוי" items={change.retired} />
+      </>}
+      {change.manual && <p>המידות והצבעים של המוצר מנוהלים אצלכם ידנית, ולכן יתעדכן רק המלאי של המידות שמקושרות לספק.</p>}
+      {!change.live && !none && <p>המוצר לא מוצג באתר כרגע. הנתונים מהספק יישמרו, והמידות יתעדכנו בפועל כשתפרסמו אותו.</p>}
+    </>;
+  }
+  return <div className="supplier-change-preview">
+    <h4>מה ישתנה כשתלחצו „סרוק שוב ואשר”</h4>
+    {body}
+  </div>;
+}
+
 export function SupplierIssueDecision({ id, domain, issue, linked, live, reviewHref, onUpdated }: {
   id: string; domain: string; issue: { message: string; run: string; locked: boolean };
   linked: boolean; live: boolean; reviewHref?: string; onUpdated?: () => void;
@@ -95,8 +167,12 @@ export function SupplierIssueDecision({ id, domain, issue, linked, live, reviewH
       <SupplierIssueStatus state={state} />
     </header>
     <p>{supplierIssueStateNote(state)}</p>
-    <SupplierIssueReason message={issue.message} />
-    <p className="supplier-issue-steps">בדקו את פרטי המוצר בעמוד הזה מול „מוצר המקור” אצל הספק, ואז בחרו:</p>
+    {!resolved && <SupplierIssueChanges domain={domain} id={id} />}
+    <details className="supplier-issue-why">
+      <summary>למה המוצר נכנס לרשימה?</summary>
+      <SupplierIssueReason message={issue.message} compact />
+    </details>
+    <p className="supplier-issue-steps">אם השינויים נראים לכם נכונים, לחצו „סרוק שוב ואשר” והם יוחלו מיד. אם אינכם צריכים את המוצר, לחצו „הסר מהרשימה”.</p>
     {issue.locked && <p role="status">סריקת ספק פעילה כרגע. ההחלטה תהיה זמינה בסיום הסריקה.</p>}
     {!resolved && <div className="supplier-issue-actions">
       <button type="button" className="btn admin-primary" disabled={issue.locked || !!decision.busy} onClick={() => decision.decide("add", state)}>
