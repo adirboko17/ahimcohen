@@ -297,23 +297,27 @@ test("monitor stock reporting survives a failed verification without repeating t
   f.state.status = "ACTIVE";
   f.state.onSite = true;
   f.fresh.title = "Boot";
+  f.fresh.variants[0].sku = "000123";
+  f.product.variants.nodes[0].sku = "000123";
+  const monitor = { startedAt: "2026-12-01T12:00:00.000Z", onStockApplied: () => f.events.push("invalidate") };
   const stage = f.deps["./monitor-report"].stageStockUpdate;
   f.deps["./monitor-report"].stageStockUpdate = async (...args) => {
     assert.deepEqual(args[4].map(change => [change.options.Size, change.before, change.after, change.siteAvailable]), [
       ["1",false,true,true], ["2",true,false,false], ["3",true,false,true],
     ]);
+    assert.equal(args[4][0].sku, "000123");
+    assert.equal(args[5], monitor.startedAt);
     return stage(...args);
   };
   const storefront = f.deps["@/lib/shopify/client"].storefront;
   f.deps["@/lib/shopify/client"].storefront = async () => { throw Error("connection dropped after stock update"); };
-  const applied = () => f.events.push("invalidate");
-  await assert.rejects(f.api.refreshLinkedProduct(f.row, false, applied), /connection dropped/);
+  await assert.rejects(f.api.refreshLinkedProduct(f.row, false, monitor), /connection dropped/);
   assert.deepEqual(f.events, ["stage","stock"]);
   f.events.length = 0;
   f.deps["@/lib/shopify/client"].storefront = storefront;
-  await f.api.refreshLinkedProduct(f.row, false, applied);
+  await f.api.refreshLinkedProduct(f.row, false, monitor);
   assert.deepEqual(f.events, ["verify","record","invalidate","verify","save"]);
   f.events.length = 0;
-  await f.api.refreshLinkedProduct(f.row, false, applied);
+  await f.api.refreshLinkedProduct(f.row, false, monitor);
   assert.deepEqual(f.events, ["verify","save"]);
 });

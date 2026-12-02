@@ -134,7 +134,9 @@ export async function POST(request: Request) {
       const kind = form.get("kind"), page = Number(form.get("page"));
       if ((kind !== "new" && kind !== "stock") || !Number.isSafeInteger(page) || page < 1 || page > 1000000)
         throw new Error("בקשת הדוח אינה תקינה.");
-      return Response.json(await readMonitorReport(site.domain, kind, page, kind === "new" ? await readSupplierDefaultBrand(site.domain) : undefined));
+      const search = kind === "stock" ? String(form.get("search") ?? "").trim().slice(0, 150) : "";
+      return Response.json(await readMonitorReport(site.domain, kind, page,
+        kind === "new" ? await readSupplierDefaultBrand(site.domain) : undefined, search));
     }
     if (action === "monitor-import") {
       const { queued, skipped } = await queueImports(site, form.getAll("item").map(String),

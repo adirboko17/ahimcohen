@@ -120,6 +120,7 @@ export function stockPlan(product: SupplierShopifyProduct, fresh: SupplierProduc
     const sku = outline ? modelSku : match?.sku;
     return [{
       id: variant.id, policy, value,
+      sku: (variant.manualSku?.jsonValue === true ? variant.sku ?? sku : sku ?? variant.sku) || undefined,
       ...(variant.manualSku?.jsonValue !== true && typeof sku === "string" && sku !== (variant.sku ?? "") ? { supplierSku: sku } : {}),
       options: match?.options ?? Object.fromEntries(variant.selectedOptions.map(option => [option.name, option.value])),
       before, after: manualStock ? siteAvailable : available,
@@ -194,7 +195,8 @@ async function recoverStockUpdate(domain: string, id: string, product: SupplierS
   if (applied) onStockApplied();
 }
 
-export async function refreshLinkedProduct(row: Preview, publish: boolean, onStockApplied?: () => void, scanned?: SupplierProduct) {
+export async function refreshLinkedProduct(row: Preview, publish: boolean,
+  monitor?: { startedAt: string | null; onStockApplied: () => void }, scanned?: SupplierProduct) {
   if (publish && row.review_state === "ignored") throw new Error(supplierImportExcluded);
   return withLinkedProductLock(row, async (token, locked = row) => {
     row = locked;
@@ -230,24 +232,24 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean, onSto
       priceProduct = branded.product;
     }
     const domain = productDomain(row.snapshot);
-    if (onStockApplied && live) await recoverStockUpdate(domain, row.source_id, product, onStockApplied);
+    if (monitor && live) await recoverStockUpdate(domain, row.source_id, product, monitor.onStockApplied);
     const plan = stockPlan(product, fresh);
     let event: string | undefined;
-    if (onStockApplied && live) {
+    if (monitor && live) {
       const changes: StockChange[] = plan.filter(item => item.before !== item.after).map(item => ({
-        variantId: item.id, options: item.options, before: item.before, after: item.after, siteAvailable: item.sellable,
+        variantId: item.id, sku: item.sku, options: item.options, before: item.before, after: item.after, siteAvailable: item.sellable,
       }));
       if (changes.length) {
-        event = await stageStockUpdate(domain, row.source_id, fresh.title, channelProduct.handle, changes);
+        event = await stageStockUpdate(domain, row.source_id, fresh.title, channelProduct.handle, changes, monitor.startedAt);
       }
     }
     await syncAvailability(id, plan);
     if (!live) await makeVisible(channelProduct);
     await verifyOnSite(plan);
-    if (plan.some(item => item.changed || item.supplierSku !== undefined)) onStockApplied?.();
+    if (plan.some(item => item.changed || item.supplierSku !== undefined)) monitor?.onStockApplied();
     if (event) await finishStockUpdate(domain, event, true);
     const pricesChanged = await syncSupplierPrices(priceRow, token, priceProduct, fresh);
-    if (pricesChanged) onStockApplied?.();
+    if (pricesChanged) monitor?.onStockApplied();
     await savePreview(fresh);
     return { live: true, handle: channelProduct.handle, pricesChanged };
   });

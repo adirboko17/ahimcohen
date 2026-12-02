@@ -24,7 +24,7 @@ export type Preview = {
 
 async function supplierResponse(
   table: "ahim_supplier_previews" | "ahim_supplier_sites" | "ahim_supplier_imports" | "ahim_supplier_runners"
-    | "ahim_supplier_stock_updates" | "ahim_admin_settings" | "rpc/ahim_resolve_supplier_issue" | "rpc/ahim_supplier_stock_counts",
+    | "ahim_supplier_stock_updates" | "ahim_admin_settings" | "rpc/ahim_resolve_supplier_issue" | "rpc/ahim_supplier_stock_counts" | "rpc/ahim_supplier_stock_report",
   method: string,
   params: Record<string, string>,
   body?: unknown,

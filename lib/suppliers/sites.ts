@@ -173,7 +173,7 @@ async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStoc
         if (!(await updateSite(domain, { lease_until: lease() }, { ...owned, select:"domain" })).length) return false;
         try {
           const { refreshLinkedProduct } = await import("./publication");
-          await refreshLinkedProduct(row, false, site.run_kind === "monitor" ? onStockApplied : undefined);
+          await refreshLinkedProduct(row, false, site.run_kind === "monitor" ? { startedAt: site.pull_started_at, onStockApplied } : undefined);
         } catch (e) {
           if (retryAt(e)) throw e;
           if (!site.excluded_ids?.includes(row.source_id))

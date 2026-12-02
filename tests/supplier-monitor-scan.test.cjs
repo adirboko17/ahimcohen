@@ -16,6 +16,27 @@ function load(file, dependencies) {
 
 const schedule = load("lib/suppliers/monitor-schedule.ts", {});
 
+test("stock report searches the current scan before pagination and includes product images", async () => {
+  const domain = "redback.co.il";
+  const scan = "2026-12-01T12:00:00.000Z";
+  const stockItem = { id: "1", title: "Hiking boots", handle: "boots", image: "https://example.com/boots.jpg", applied_at: scan, changes: [] };
+  const requests = [];
+  const { readMonitorReport } = load("lib/suppliers/monitor-report.ts", {
+    "@/lib/shopify/config": { shopDomain: () => "shop.example" },
+    "./catalog-model": { catalogPageSize: 12, supplierKey: name => name === domain ? "redback" : name },
+    "./brand": { supplierDefaultBrand: () => undefined },
+    "./storage": { supplierRequest: async (...args) => {
+      requests.push(args);
+      return [{ scan_started_at: scan, scanning: true, total: 25, items: [stockItem] }];
+    } },
+  });
+  assert.deepEqual(await readMonitorReport(domain, "stock", 2, undefined, "0007"),
+    { kind: "stock", scan_started_at: scan, scanning: true, total: 25, items: [stockItem], more: true });
+  assert.deepEqual(requests, [["rpc/ahim_supplier_stock_report", "POST", {}, {
+    p_shop: "shop.example", p_domain: domain, p_supplier: "redback", p_search: "0007", p_limit: 12, p_offset: 12,
+  }]]);
+});
+
 test("the nightly supplier slot stays at 01:00 Jerusalem time through daylight-saving changes", () => {
   const next = input => schedule.nextNightlyMonitorAt(Date.parse(input));
   assert.equal(next("2026-12-02T22:59:59.000Z"), "2026-12-02T23:00:00.000Z");
@@ -63,7 +84,9 @@ test("supplier scans resume from their checkpoint and hand off to the next site 
     } },
     "./woocommerce": { catalogPage: async () => ({ products: [], total: 0, pages: 0, more: false }) },
     "./category-review-cache": { readSupplierCategoryReport: async () => {} },
-    "./publication": { refreshLinkedProduct: async row => {
+    "./publication": { refreshLinkedProduct: async (row, publish, monitor) => {
+      assert.equal(publish, false);
+      assert.equal(monitor.startedAt, rows.get(domain).pull_started_at);
       refreshed.push(row.source_id);
       if (slow) elapsed += 15_000;
     } },

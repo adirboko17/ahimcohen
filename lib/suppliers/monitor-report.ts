@@ -23,9 +23,9 @@ export async function pendingStockUpdate(domain: string, sourceId: string) {
   return entry;
 }
 
-export async function stageStockUpdate(domain: string, sourceId: string, title: string, handle: string, changes: StockChange[]) {
+export async function stageStockUpdate(domain: string, sourceId: string, title: string, handle: string, changes: StockChange[], scanStartedAt: string | null) {
   const [entry] = await supplierRequest<{ id: string }>(table, "POST", { select: "id" }, {
-    shop_domain: shopDomain(), domain, source_id: sourceId, title, handle, changes,
+    shop_domain: shopDomain(), domain, source_id: sourceId, title, handle, changes, scan_started_at: scanStartedAt,
   });
   if (!entry) throw new Error("שמירת שינויי המלאי נכשלה.");
   return entry.id;
@@ -39,14 +39,16 @@ export async function finishStockUpdate(domain: string, id: string, applied: boo
 }
 
 export async function readMonitorReport(domain: string, kind: MonitorReport["kind"], page: number,
-  defaultBrand = supplierDefaultBrand(domain)): Promise<MonitorReport> {
+  defaultBrand = supplierDefaultBrand(domain), search = ""): Promise<MonitorReport> {
   const range = { limit: String(catalogPageSize + 1), offset: String((page - 1) * catalogPageSize) };
   if (kind === "stock") {
-    const rows = await supplierRequest<Extract<MonitorReport, { kind: "stock" }>["items"][number]>(table, "GET", {
-      ...siteFilter(domain), ...range, state: "eq.applied", order: "applied_at.desc,id.desc",
-      select: "id,title,handle,applied_at,changes",
+    type StockReport = Omit<Extract<MonitorReport, { kind: "stock" }>, "kind" | "more">;
+    const [report] = await supplierRequest<StockReport>("rpc/ahim_supplier_stock_report", "POST", {}, {
+      p_shop: shopDomain(), p_domain: domain, p_supplier: supplierKey(domain), p_search: search,
+      p_limit: catalogPageSize, p_offset: Number(range.offset),
     });
-    return { kind, items: rows.slice(0, catalogPageSize), more: rows.length > catalogPageSize };
+    if (!report) throw new Error("דוח המלאי של הספק אינו זמין.");
+    return { kind, ...report, more: report.total > page * catalogPageSize };
   }
   const [rows, total] = await Promise.all([supplierRequest<{
     source_id: string; title: string; category: string; image: string | null; brand: string;

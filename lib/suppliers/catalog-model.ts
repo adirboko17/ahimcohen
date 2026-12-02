@@ -222,6 +222,7 @@ export type LocatedCatalogBatch = { items: LocatedProduct[]; more: boolean };
 
 export type StockChange = {
   variantId: string;
+  sku?: string;
   options: Record<string, string>;
   before: boolean | null;
   after: boolean;
@@ -229,7 +230,8 @@ export type StockChange = {
 };
 
 export type MonitorReport =
-  | { kind: "stock"; more: boolean; items: { id: string; title: string; handle: string; applied_at: string; changes: StockChange[] }[] }
+  | { kind: "stock"; more: boolean; total: number; scan_started_at: string | null; scanning: boolean;
+    items: { id: string; title: string; handle: string; image: string | null; applied_at: string; changes: StockChange[] }[] }
   | { kind: "new"; more: boolean; total: number; items: {
     id: string; title: string; category: string; image: string | null;
     brand?: SupplierBrand;
