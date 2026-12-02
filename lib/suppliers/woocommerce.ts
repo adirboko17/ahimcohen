@@ -188,6 +188,7 @@ export async function readWooProduct(read: Reader, domain: string, p: WooProduct
     if (!listed(p)) throw new SupplierProductUnavailable("המוצר לא מוצע למכירה.");
     variants = [variant(p, { דגם: "רגיל" })];
   } else {
+    if (!p.variations.length) throw new SupplierProductUnavailable("לספק לא נשארו מידות או צבעים במוצר.");
     const rows = new Map<number, WooProduct>();
     for (let page = 1; ; page++) {
       const { data, headers } = await read(api + `?type=variation&parent=${p.id}&per_page=100&page=${page}`);
@@ -198,8 +199,8 @@ export async function readWooProduct(read: Reader, domain: string, p: WooProduct
       if (data.length < 100 || page === Number(headers["x-wp-totalpages"])) break;
       if (before === rows.size) throw new Error("עימוד הווריאציות אינו תקין.");
     }
-    if (!p.variations.length || rows.size !== p.variations.length)
-      throw new Error("רשימת הווריאציות של הספק חלקית.");
+    if (rows.size !== p.variations.length) throw new Error("רשימת הווריאציות של הספק חלקית.");
+    let ambiguous = 0;
     variants = p.variations.flatMap((ref) => {
       const row = rows.get(ref.id);
       if (!row) throw new Error("חסר פירוט לווריאציה.");
@@ -208,16 +209,22 @@ export async function readWooProduct(read: Reader, domain: string, p: WooProduct
       for (const image of row.images) variationGallery.add(mediaUrl(image.src, domain));
       const options: Record<string, string> = {};
       let selectable = true;
-      for (const attr of ref.attributes) {
+      const values = ref.attributes.map((attr) => {
         const axis = p.attributes.find((a) =>
           [a.name, a.taxonomy || ""].some((k) => normalize(k) === normalize(attr.name)),
         );
+        if (!axis) throw new Error("ערך צבע או מידה אינו חד־משמעי.");
+        return { attr, axis };
+      });
+      // A record set to "any" of several colors or sizes cannot be told apart, so it is left out (sold out when linked).
+      if (values.some(({ attr, axis }) => !attr.value && axis.terms.length !== 1)) {
+        ambiguous++;
+        return [];
+      }
+      for (const { attr, axis } of values) {
         const term = attr.value
-          ? axis?.terms.find((t) => [t.slug, t.name].some((k) => normalize(k) === normalize(attr.value)))
-          : axis?.terms.length === 1
-            ? axis.terms[0]
-            : undefined;
-        if (!axis || (!attr.value && !term)) throw new Error("ערך צבע או מידה אינו חד־משמעי.");
+          ? axis.terms.find((t) => [t.slug, t.name].some((k) => normalize(k) === normalize(attr.value)))
+          : axis.terms[0];
         // A variation may still exist in Woo after its value was removed from the public selector.
         if (!term) selectable = false;
         const name = plain(axis.name);
@@ -228,6 +235,7 @@ export async function readWooProduct(read: Reader, domain: string, p: WooProduct
       const result = variant(row, options);
       return [{ ...result, available: result.available && selectable }];
     });
+    if (!variants.length && ambiguous) throw new Error("ערך צבע או מידה אינו חד־משמעי.");
   }
   if (!variants.length) throw new SupplierProductUnavailable("אין מידות שמוצעות למכירה או שאזלו מהמלאי.");
   variants = splitColorSkus(variants);
@@ -318,10 +326,9 @@ export function wooModelSnapshot(
       throw new Error("זהות עמוד הצבע או מטבע המקור השתנו.");
     }
     const approved = new Set(member.variantIds);
+    if (!approved.size) throw new Error("וריאציה מקושרת חסרה בקטלוג הספק.");
+    // A size or color the supplier removed is left out here, and the linked Shopify variant is sold out.
     const selected = product.variants.filter(variant => approved.has(variant.id));
-    if (!approved.size || selected.length !== approved.size) {
-      throw new Error("וריאציה מקושרת חסרה בקטלוג הספק.");
-    }
     return selected.map(variant => {
       const color = Object.entries(variant.options).find(([key]) => /colou?r|צבע|גוון|גוונים/i.test(key))?.[1];
       const size = Object.entries(variant.options).find(([key]) => /size|מיד(?:ה|ות|ת)/i.test(key))?.[1];
@@ -337,6 +344,7 @@ export function wooModelSnapshot(
       new Set(variants.map(variant => JSON.stringify(variant.options))).size !== variants.length) {
     throw new Error("יש יותר מווריאציה אחת לאותו שילוב צבע ומידה.");
   }
+  if (!variants.length) throw new SupplierProductUnavailable("הספק הוריד את כל הצבעים והמידות של הדגם.");
   return { ...model, variants };
 }
 
@@ -345,7 +353,10 @@ export async function rescanWooModel(model: SupplierProduct) {
   const read = await sourceReader(domain);
   const products: SupplierProduct[] = [];
   for (const member of model.wooFamily?.members ?? []) {
-    products.push(await readWooProductById(read, domain, member.id));
+    products.push(await readWooProductById(read, domain, member.id).catch((error: unknown) => {
+      if (!(error instanceof SupplierProductUnavailable)) throw error;
+      return { ...model, id: member.id, variants: [] };
+    }));
   }
   return wooModelSnapshot(model, products);
 }

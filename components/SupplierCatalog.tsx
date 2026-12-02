@@ -510,6 +510,7 @@ function ReviewList({site,disabled}:{site:Site;disabled:boolean}) {
   const [filter,setFilter] = useState<SupplierIssueKind | "all">("all");
   const [bulk,setBulk] = useState<{done:number;total:number;passed:number;stop:boolean} | null>(null);
   const stopBulk = useRef(false);
+  const bulkRunning = useRef(false);
   const issues = useMemo(() => site.issues.filter(issue => !resolved.includes(issue.id))
     .map(issue => ({issue, kind: explainSupplierIssue(issue.message).kind})), [site.issues,resolved]);
   const [ids] = useState(() => site.issues.map(issue => issue.id).join(","));
@@ -528,8 +529,9 @@ function ReviewList({site,disabled}:{site:Site;disabled:boolean}) {
   }
   async function rescanAll() {
     const ids = shown.map(entry => entry.issue.id);
-    if (!ids.length || bulk || !window.confirm(`לסרוק שוב ${ids.length} מוצרים?\nכל מוצר שהבדיקה שלו עוברת יחזור לעדכון אוטומטי וירד מהרשימה. מוצרים שעדיין יש בהם בעיה יישארו ברשימה. שום מוצר לא יוסר מהאתר.`)) return;
+    if (!ids.length || bulkRunning.current || !window.confirm(`לסרוק שוב ${ids.length} מוצרים?\nכל מוצר שהבדיקה שלו עוברת יחזור לעדכון אוטומטי וירד מהרשימה. מוצרים שעדיין יש בהם בעיה יישארו ברשימה. שום מוצר לא יוסר מהאתר.`)) return;
     stopBulk.current = false;
+    bulkRunning.current = true;
     let passed = 0;
     setBulk({done:0,total:ids.length,passed:0,stop:false});
     for (const [index,id] of ids.entries()) {
@@ -545,6 +547,7 @@ function ReviewList({site,disabled}:{site:Site;disabled:boolean}) {
       } catch {}
       setBulk({done:index+1,total:ids.length,passed,stop:stopBulk.current});
     }
+    bulkRunning.current = false;
     setBulk(previous => previous && {...previous,stop:true});
     router.refresh();
   }

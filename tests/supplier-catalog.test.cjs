@@ -683,6 +683,10 @@ test("a grouped Woo model keeps native colors and exact SKUs including an empty 
     ["", { צבע: "שחור", מידה: "XL" }, false],
   ]);
   assert.throws(() => wooModelSnapshot(model, products.slice(0, 1)), /זהות עמוד הצבע/);
+  const removed = wooModelSnapshot(model, [products[0], { ...products[1], variants: [] }]);
+  assert.deepEqual(removed.variants.map(v => v.id), ["11"]);
+  assert.throws(() => wooModelSnapshot(model, products.map(product => ({ ...product, variants: [] }))),
+    error => error.constructor.name === "SupplierProductUnavailable");
   assert.throws(() => wooModelSnapshot({ ...model, wooFamily: { members: [
     model.wooFamily.members[0], { ...model.wooFamily.members[1], color: "לבן" },
   ] } }, products), /אותו שילוב/);
@@ -1043,6 +1047,25 @@ test("a repeated color and size names the duplicated combination", async () => {
 });
 test("a partial variation response cannot replace known availability", async () => {
   await assert.rejects(readWooProduct(async () => ({ data: [row(32, false)], headers: {} }), domain, parent));
+});
+test("a variable product with no variations left counts as unavailable at the supplier", async () => {
+  await assert.rejects(
+    readWooProduct(async () => assert.fail("no variation request"), domain, { ...parent, variations: [] }),
+    (error) => error.constructor.name === "SupplierProductUnavailable",
+  );
+});
+test("a variation set to any of several values is left out, unless it leaves nothing to sell", async () => {
+  const product = { ...parent, attributes: [...parent.attributes, { name: "Color", terms: [{ name: "Black", slug: "black" }, { name: "Red", slug: "red" }] }],
+    variations: [
+      { id: 31, attributes: [{ name: "Size", value: "s" }, { name: "Color", value: "black" }] },
+      { id: 32, attributes: [{ name: "Size", value: "m" }, { name: "Color", value: "" }] },
+    ] };
+  const result = await readWooProduct(async () => ({ data: [row(31, true), row(32, true)], headers: {} }), domain, product);
+  assert.deepEqual(result.variants.map((v) => v.id), ["31"]);
+  await assert.rejects(
+    readWooProduct(async () => ({ data: [row(32, true)], headers: {} }), domain, { ...product, variations: product.variations.slice(1) }),
+    /חד־משמעי/,
+  );
 });
 test("bulk import includes the entire category subtree across pages and keeps the approved prices", async () => {
   const imports = [];

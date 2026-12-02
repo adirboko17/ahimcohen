@@ -15,7 +15,7 @@ import {
   wakeCatalogWorker,
 } from "@/lib/suppliers/sites";
 import { manualCollections } from "@/lib/suppliers/shopify";
-import { pricedProduct, supplierCategoryReviewTag } from "@/lib/suppliers/catalog-model";
+import { pricedProduct, supplierCategoryReviewTag, SupplierProductUnavailable } from "@/lib/suppliers/catalog-model";
 import { readCatalogBatch, readCatalogCount } from "@/lib/suppliers/catalog-batch";
 import { normalizeDomain, sourceReader } from "@/lib/suppliers/public-source";
 import { scanWooProduct, wooReviewImages } from "@/lib/suppliers/woocommerce";
@@ -255,8 +255,13 @@ export async function POST(request: Request) {
           snapshot = await scanWooProduct(domain,id);
         }
       } catch (error) {
-        const reason = explainSupplierIssue(error instanceof Error ? error.message : "");
-        throw new Error("הבדיקה עדיין לא עוברת · " + reason.title + ". " + (reason.kind === "other" ? reason.detail : reason.next));
+        if (error instanceof SupplierProductUnavailable && !row?.shopify_product_id) {
+          if (!row) throw new Error("הספק לא מוכר את המוצר כרגע, ולכן אין מה להוסיף לקטלוג. אם אינכם צריכים אותו, לחצו „הסר מהרשימה”.");
+          snapshot = { ...row.snapshot, variants: row.snapshot.variants.map(variant => ({ ...variant, available: false })) };
+        } else {
+          const reason = explainSupplierIssue(error instanceof Error ? error.message : "");
+          throw new Error("הבדיקה עדיין לא עוברת · " + reason.title + ". " + (reason.kind === "other" ? reason.detail : reason.next));
+        }
       }
       if (snapshot?.workerFamily && snapshot.id !== id) {
         await savePreview(snapshot);
