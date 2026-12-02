@@ -3,7 +3,7 @@ import { processNextImport } from "./import-queue";
 import { createHash, randomUUID } from "node:crypto";
 import { revalidateTag } from "next/cache";
 import { shopDomain } from "@/lib/shopify/config";
-import { catalogPageSize, descendants, type Site } from "./catalog-model";
+import { catalogPageSize, descendants, SupplierProductUnavailable, type Site } from "./catalog-model";
 import { canonicalDomain, sourceReader } from "./public-source";
 import { catalogPage, discoverCategories, readWooProduct, wooThumbnail } from "./woocommerce";
 import { discoverShopify, indexShopifyPage, readShopifyProduct } from "./shopify-source";
@@ -247,8 +247,22 @@ async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStoc
           snapshot = await p.read();
         } catch (e) {
           if (retryAt(e)) throw e;
+          const linkedRow = linkedById.get(String(p.id));
+          if (e instanceof SupplierProductUnavailable && linkedRow) {
+            // The linked phase of a monitor run already marked this product sold out.
+            if (site.run_kind === "monitor") continue;
+            try {
+              const { refreshLinkedProduct } = await import("./publication");
+              if ((await refreshLinkedProduct(linkedRow, false)).live) onStockApplied();
+            } catch (error) {
+              if (retryAt(error)) throw error;
+              issues.push({ id: p.id, title: p.name, image: p.image, message: message(error) });
+            }
+            continue;
+          }
           await markScanError(domain, String(p.id), message(e));
-          issues.push({ id: String(p.id), title: p.name, image: p.image, message: message(e), categories: site.source_index?.[p.id]?.categories });
+          if (!(e instanceof SupplierProductUnavailable))
+            issues.push({ id: String(p.id), title: p.name, image: p.image, message: message(e), categories: site.source_index?.[p.id]?.categories });
           continue;
         }
       }

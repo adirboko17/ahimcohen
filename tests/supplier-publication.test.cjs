@@ -277,6 +277,87 @@ test("manual stock stays put and manual variations ignore added or removed suppl
   assert.equal(manual[0].changed, false);
 });
 
+function liveVariantFixture() {
+  const f = fixture();
+  Object.assign(f.state, { status: "ACTIVE", onSite: true });
+  Object.assign(f.row, { review_state: "known", manual_price: null, revision: "r" });
+  for (const v of f.fresh.variants) Object.assign(v, { price: 100, regular: 100 });
+  for (const v of f.product.variants.nodes) Object.assign(v, { price: "110.00", compareAtPrice: null, media: { nodes: [] } });
+  f.row.snapshot.variants = structuredClone(f.fresh.variants);
+  f.row.draft_snapshot = { variants: f.fresh.variants.map(v => ({ ...v, price: 110, regular: 110, supplierRegular: 100 })) };
+  const saved = [], created = [], renamed = [];
+  Object.assign(f.deps["./storage"], {
+    shopFilter: () => ({}), supplierRequest: async () => [{ percent: 10 }],
+    saveSyncedDraftVariants: async (_, token, snapshot) => saved.push(snapshot),
+    saveCorrectedDraftPrices: async () => {},
+  });
+  const admin = f.deps["@/lib/shopify/admin-bundles"].adminGraphQL;
+  f.deps["@/lib/shopify/admin-bundles"].adminGraphQL = async (query, vars) => {
+    if (query.includes("mutation AddSupplierVariants")) {
+      assert.match(query, /PRESERVE_STANDALONE_VARIANT/);
+      created.push(...vars.variants);
+      for (const v of vars.variants) f.product.variants.nodes.push({ id: "variant-" + v.metafields[0].value,
+        source: { value: v.metafields[0].value }, availability: { value: v.metafields[1].value }, inventoryPolicy: v.inventoryPolicy,
+        inventoryItem: { tracked: true }, sellableOnlineQuantity: 0, sku: v.inventoryItem.sku, price: v.price, compareAtPrice: null,
+        syncedPrice: { jsonValue: JSON.parse(v.metafields[2].value) }, media: { nodes: [] },
+        selectedOptions: v.optionValues.map(o => ({ name: o.optionName, value: o.name })) });
+      return { productVariantsBulkCreate: { userErrors: [] } };
+    }
+    if (query.includes("mutation RenameSupplierVariants")) {
+      renamed.push(...vars.variants);
+      for (const v of vars.variants) f.product.variants.nodes.find(n => n.id === v.id).selectedOptions =
+        v.optionValues.map(o => ({ name: o.optionName, value: o.name }));
+      return { productVariantsBulkUpdate: { userErrors: [] } };
+    }
+    return admin(query, vars);
+  };
+  return { ...f, saved, created, renamed };
+}
+
+test("a live product follows the supplier's sizes: new ones are added, renamed ones updated and missing ones sold out", async () => {
+  const f = liveVariantFixture();
+  f.fresh.variants.splice(1, 1);
+  f.fresh.variants[1].options = { Size: "3L" };
+  f.fresh.variants.push({ id: "4", options: { Size: "4" }, available: true, price: 100, regular: 100, sku: "S4",
+    image: "https://example.com/4.jpg" });
+  assert.equal((await f.api.refreshLinkedProduct(f.row, false)).live, true);
+  assert.deepEqual(f.created.map(v => [v.price, v.optionValues, v.inventoryPolicy, v.inventoryItem.sku, v.mediaSrc]),
+    [["110.00", [{ optionName: "Size", name: "4" }], "CONTINUE", "S4", ["https://example.com/4.jpg"]]]);
+  assert.deepEqual(JSON.parse(f.created[0].metafields[2].value), { regular: 100, price: 110 });
+  assert.deepEqual(f.renamed, [{ id: "variant-3", optionValues: [{ optionName: "Size", name: "3L" }] }]);
+  const retired = f.product.variants.nodes.find(v => v.id === "variant-2");
+  assert.equal(retired.inventoryPolicy, "DENY");
+  assert.equal(retired.availability.value, "out_of_stock");
+  assert.deepEqual(f.saved.at(-1).variants.map(v => [v.id, v.options.Size]), [["1", "1"], ["2", "2"], ["3", "3L"], ["4", "4"]]);
+  f.created.length = 0;
+  await f.api.refreshLinkedProduct(f.row, false);
+  assert.deepEqual(f.created, []);
+});
+
+test("a product the supplier removed or sold out is marked sold out in every size instead of waiting for review", async () => {
+  const f = liveVariantFixture();
+  f.row.snapshot.variants.push({ id: "9", options: { Size: "9" }, available: true, price: 100, regular: 100 });
+  const { SupplierProductUnavailable } = f.deps["./catalog-model"];
+  f.deps["./redback"].scanRedback = async () => { throw new SupplierProductUnavailable("הספק הוריד את המוצר מהאתר שלו."); };
+  assert.equal((await f.api.refreshLinkedProduct(f.row, false)).live, true);
+  assert(f.product.variants.nodes.every(v => v.inventoryPolicy === "DENY" && v.availability.value === "out_of_stock"));
+  assert.deepEqual(f.created, []);
+  f.deps["./redback"].scanRedback = async () => { throw new Error("offline"); };
+  await assert.rejects(f.api.refreshLinkedProduct(f.row, false), /offline/);
+  Object.assign(f.state, { status: "DRAFT", onSite: false });
+  f.deps["./redback"].scanRedback = async () => { throw new SupplierProductUnavailable("gone"); };
+  await assert.rejects(f.api.refreshLinkedProduct(f.row, true), /אין מה לפרסם/);
+});
+
+test("a supplier structure change still stops the product for review", async () => {
+  const f = liveVariantFixture();
+  for (const v of f.fresh.variants) v.options = { Size: v.options.Size, Color: "Black" };
+  f.fresh.variants.push({ id: "4", options: { Size: "4", Color: "Black" }, available: true, price: 100, regular: 100 });
+  await assert.rejects(f.api.refreshLinkedProduct(f.row, false), /מבנה המוצר אצל הספק השתנה/);
+  assert.deepEqual(f.created, []);
+  assert.deepEqual(f.changes, []);
+});
+
 test("removal checks the supplier link and queued publication and reports Shopify user errors", async () => {
   const f = fixture();
   f.state.onSite = true;

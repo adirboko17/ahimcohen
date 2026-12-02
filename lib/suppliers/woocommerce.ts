@@ -2,7 +2,7 @@ import "server-only";
 import { load } from "cheerio";
 import { sourceReader } from "./public-source";
 import { canonicalBrandName } from "@/lib/brands";
-import { catalogPageSize, catalogPrice, publicMediaUrl, type SourceCategory } from "./catalog-model";
+import { catalogPageSize, catalogPrice, publicMediaUrl, SupplierProductUnavailable, type SourceCategory } from "./catalog-model";
 import type { SupplierProduct, SupplierVariant } from "./redback";
 type Reader = Awaited<ReturnType<typeof sourceReader>>;
 type Term = { id: number; name: string; slug: string };
@@ -185,7 +185,7 @@ export async function readWooProduct(read: Reader, domain: string, p: WooProduct
   const listed = (row: WooProduct) => !(row.is_purchasable === false && row.is_in_stock === true);
   let variants: SupplierVariant[];
   if (p.type === "simple") {
-    if (!listed(p)) throw new Error("המוצר לא מוצע למכירה.");
+    if (!listed(p)) throw new SupplierProductUnavailable("המוצר לא מוצע למכירה.");
     variants = [variant(p, { דגם: "רגיל" })];
   } else {
     const rows = new Map<number, WooProduct>();
@@ -229,7 +229,7 @@ export async function readWooProduct(read: Reader, domain: string, p: WooProduct
       return [{ ...result, available: result.available && selectable }];
     });
   }
-  if (!variants.length) throw new Error("אין מידות שמוצעות למכירה או שאזלו מהמלאי.");
+  if (!variants.length) throw new SupplierProductUnavailable("אין מידות שמוצעות למכירה או שאזלו מהמלאי.");
   variants = splitColorSkus(variants);
   const axes = Object.keys(variants[0].options).sort();
   const ordered = [...axes].sort((a, b) => {
@@ -293,7 +293,12 @@ export async function scanWooProduct(domain: string, sourceId: string) {
 
 async function readWooProductById(read: Reader, domain: string, sourceId: string) {
   if (!/^\d+$/.test(sourceId)) throw new Error("מזהה מוצר לא תקין.");
-  const { data } = await read(api + "/" + sourceId);
+  const { data } = await read(api + "/" + sourceId).catch(async (error: unknown) => {
+    if (!(error instanceof Error) || !error.message.includes("(HTTP 404)")) throw error;
+    // A missing product only counts as removed while the supplier's catalog itself still answers.
+    await read(api + "?per_page=1");
+    throw new SupplierProductUnavailable("הספק הוריד את המוצר מהאתר שלו.");
+  });
   if (String(data.id) !== sourceId) throw new Error("זהות המוצר במקור השתנתה.");
   return readWooProduct(read, domain, data);
 }

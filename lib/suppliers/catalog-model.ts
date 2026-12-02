@@ -119,6 +119,7 @@ export const productBrand = (p: SupplierProduct) => p.brand ?? (!p.domain ? "Red
 
 export const supplierCategoryReviewTag = "supplier-category-review";
 export const supplierImportExcluded = "המוצר הוסר מהייבוא.";
+export class SupplierProductUnavailable extends Error {}
 
 export function categoryPath(id: string, categories: SourceCategory[]) {
   return traceCategoryPath(id, new Map(categories.map(category => [category.id, category])));

@@ -1,6 +1,6 @@
 import "server-only";
 import { canonicalBrandName } from "@/lib/brands";
-import { catalogPrice, publicMediaUrl, type SourceCategory, type ShopifyIndex, type Site } from "./catalog-model";
+import { catalogPrice, publicMediaUrl, SupplierProductUnavailable, type SourceCategory, type ShopifyIndex, type Site } from "./catalog-model";
 import type { SupplierProduct, SupplierVariant } from "./redback";
 import { sourceReader } from "./public-source";
 
@@ -135,6 +135,7 @@ async function readSingleProduct(read:Reader, domain:string, id:string, currency
       collections(first:100,after:$categories) @include(if:$getCategories) {nodes{id} ${pageInfo}} } }`,
       {id:"gid://shopify/Product/"+id,variants:vc,images:ic,categories:cc,getVariants,getImages,getCategories})).product;
     firstPage = undefined;
+    if (p === null) throw new SupplierProductUnavailable("הספק הוריד את המוצר מהאתר שלו.");
     if (!p || numericId(p.id,"Product") !== id || p.requiresSellingPlan || !p.handle || !p.options?.length)
       throw new Error("זהות המוצר או אפשרות הרכישה לא אומתה.");
     if (getImages) {
