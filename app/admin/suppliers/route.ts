@@ -1,6 +1,6 @@
 import { isAdmin } from "@/lib/admin/access";
 import { adminRequestOrigin } from "@/lib/admin/request-origin";
-import { getPreview, ignoreReview, markScanError, resolveScanIssue, saveManualPrice, savePreview } from "@/lib/suppliers/storage";
+import { getPreview, ignoreReview, markScanError, previews, resolveScanIssue, saveManualPrice, savePreview } from "@/lib/suppliers/storage";
 import { readShopifyProduct, rescanShopify, shopifyReviewImages } from "@/lib/suppliers/shopify-source";
 import { registerCloudWorker } from "@/lib/suppliers/cloud-worker";
 import {
@@ -23,7 +23,8 @@ import { excludeFromSupplierImport, queueImports, readPublicationProgress } from
 import { readMonitorReport } from "@/lib/suppliers/monitor-report";
 import { after } from "next/server";
 import { importDraft } from "@/lib/suppliers/shopify";
-import { refreshLinkedProduct, unpublishLinkedProduct } from "@/lib/suppliers/publication";
+import { catalogPublicationStates, refreshLinkedProduct, unpublishLinkedProduct } from "@/lib/suppliers/publication";
+import { explainSupplierIssue } from "@/lib/suppliers/issue-reasons";
 import { revalidateTag } from "next/cache";
 import { approveSupplierCategory, createStorefrontCategory } from "@/lib/suppliers/category-approval";
 import { detectSupplierBrand } from "@/lib/suppliers/brand";
@@ -154,14 +155,29 @@ export async function POST(request: Request) {
       if (action === "located-catalog-batch") return Response.json(await readLocatedCatalogBatch(site, String(form.get("category") || ""), page));
       return Response.json(await readCatalogBatch(site, String(form.get("category") || ""), page, form.get("status") === "imported", await readSupplierDefaultBrand(site.domain)));
     }
-    if (action === "issue-images") {
+    if (action === "issue-details") {
       const ids = [...new Set(form.getAll("item").map(String))];
-      if (ids.length > 50 || ids.some(id => !/^\d+$/.test(id))) throw new Error("בקשת התמונות אינה תקינה.");
-      const pending = new Set(site.issues.map(issue => issue.id));
+      if (ids.length > 50 || ids.some(id => !/^\d+$/.test(id))) throw new Error("בקשת פרטי המוצרים אינה תקינה.");
+      const pending = new Map(site.issues.map(issue => [issue.id, issue]));
       const current = ids.filter(id => pending.has(id));
+      const missingImages = current.filter(id => !pending.get(id)?.image);
       const lookup = site.platform === "shopify" ? shopifyReviewImages : wooReviewImages;
-      const images = current.length ? await lookup(await sourceReader(domain), domain, current) : {};
-      return Response.json({ images });
+      const [images, rows] = await Promise.all([
+        missingImages.length ? sourceReader(domain).then(read => lookup(read, domain, missingImages)).catch(() => null) : {},
+        current.length ? previews(domain, { source_id: "in.(" + current.join(",") + ")" }) : [],
+      ]);
+      const linked = rows.flatMap(row => row.shopify_product_id ? [row.shopify_product_id] : []);
+      const channels = new Map((await catalogPublicationStates(linked)).map(state => [state.id, state]));
+      const byId = new Map(rows.map(row => [row.source_id, row]));
+      const states = Object.fromEntries(current.map(id => {
+        const row = byId.get(id);
+        const channel = row?.shopify_product_id ? channels.get(row.shopify_product_id) : undefined;
+        if (!row || row.review_state === "ignored") return [id, { state: "missing" }];
+        if (!row.shopify_product_id) return [id, { state: "catalog" }];
+        return [id, channel?.status === "ACTIVE" && channel.onSite
+          ? { state: "live", siteUrl: "/p/" + encodeURIComponent(channel.handle) } : { state: "hidden" }];
+      }));
+      return Response.json({ images: images ?? {}, imagesFailed: images === null, states });
     }
     if (action === "monitor-now") {
       await registerCloudWorker();
@@ -226,7 +242,7 @@ export async function POST(request: Request) {
       if (!issue || String(form.get("run") || "") !== (site.pull_started_at || "") ||
         site.state === "queued" || site.state === "running") throw new Error("הסריקה התעדכנה. פתחו את רשימת הבדיקה שוב בסיום המשיכה.");
       let snapshot = null;
-      if (action === "issue-add") {
+      if (action === "issue-add") try {
         if (row?.shopify_product_id) {
           const {live} = await refreshLinkedProduct(row, false);
           if (live) revalidateTag("shop-catalog");
@@ -238,13 +254,20 @@ export async function POST(request: Request) {
         } else {
           snapshot = await scanWooProduct(domain,id);
         }
+      } catch (error) {
+        const reason = explainSupplierIssue(error instanceof Error ? error.message : "");
+        throw new Error("הבדיקה עדיין לא עוברת · " + reason.title + ". " + (reason.kind === "other" ? reason.detail : reason.next));
       }
       if (snapshot?.workerFamily && snapshot.id !== id) {
         await savePreview(snapshot);
         await resolveScanIssue(domain,id,site.pull_started_at,null);
       } else await resolveScanIssue(domain,id,site.pull_started_at,snapshot);
       revalidateTag(supplierCategoryReviewTag);
-      return Response.json({message:snapshot ? "הסריקה הצליחה והמוצר זמין בקטלוג." : "המוצר הוסר מקטלוג הספק."});
+      return Response.json({message: !snapshot ? (row?.shopify_product_id
+        ? "המוצר הוסר מהרשימה ומקטלוג הספק. הוא לא הורד מהאתר."
+        : "המוצר הוסר מהרשימה ומקטלוג הספק.")
+        : row?.shopify_product_id ? "הבדיקה עברה. המלאי והמחיר של המוצר חזרו להתעדכן אוטומטית."
+        : "הבדיקה עברה והמוצר נוסף לקטלוג הספק. הוא עדיין לא מפורסם באתר."});
     }
     if (action === "scan" && !row?.shopify_product_id) {
       if (!row) throw new Error("המוצר טרם נמשך לקטלוג.");

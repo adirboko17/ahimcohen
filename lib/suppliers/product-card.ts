@@ -27,6 +27,7 @@ export type SupplierProductCard = {
   siteUrl?: string;
   scanError: string | null;
   finalPrices: Record<string, number>;
+  issue?: { message: string; run: string; locked: boolean };
 };
 
 export async function readSupplierProductCard(domain: string, item: string): Promise<SupplierProductCard> {
@@ -47,7 +48,10 @@ export async function readSupplierProductCard(domain: string, item: string): Pro
   const selected = gid ? memberships?.get(gid) ?? row.collection_ids :
     row.collection_ids.length ? row.collection_ids : suggestedProductCategoryIds(row.snapshot, row.category_ids, site, collections);
   const needsOutdoorReview = isOutdoorFootwear(row.snapshot) && !selected.includes(outdoorFootwearCollection(collections) ?? "");
+  const issue = site.issues.find(entry => entry.id === item);
   return {
+    ...(issue && { issue: { message: issue.message, run: site.pull_started_at || "",
+      locked: site.state === "queued" || site.state === "running" } }),
     id: item,
     domain,
     row: { snapshot: row.snapshot, revision: row.revision, scanned_at: row.scanned_at },

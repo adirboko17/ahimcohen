@@ -23,7 +23,7 @@ import { readLocatedCatalogBatch } from "@/lib/suppliers/located-catalog";
 import { readSupplierReviewCollections } from "@/lib/suppliers/category-review-cache";
 import { readSupplierProductCard } from "@/lib/suppliers/product-card";
 
-type Params = { site?: string; view?: string; cat?: string; page?: string; item?: string; status?: string };
+type Params = { site?: string; view?: string; cat?: string; page?: string; item?: string; status?: string; from?: string };
 async function monitorDisplay(site: Site): Promise<Site> {
   if (site.run_kind !== "monitor" || site.phase !== "linked" || !["queued", "running"].includes(site.state)) return site;
   try {
@@ -44,7 +44,7 @@ export async function Suppliers({ params = {} }: { params?: Params } = {}) {
     );
   }
 }
-async function content({ site: domain, view, cat = "", page: pageParam, item, status }: Params) {
+async function content({ site: domain, view, cat = "", page: pageParam, item, status, from }: Params) {
   const home = <AdminBackLink href={supplierUrl()} label="חזרה לכל האתרים" />;
   if (view === "add")
     return (
@@ -93,7 +93,7 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
               <MonitorSettings domain={site.domain} ready={!!site.baseline_at}
                 last={monitorRun && site.state === "complete" ? site.finished_at ?? site.last_monitor_ok : site.last_monitor_ok}
                 next={site.next_monitor_at} busy={busy} progress={monitorRun ? progress : undefined} />
-              {monitorRun && !!site.issues.length && <Link className="supplier-monitor-issues" href={supplierUrl(site.domain, "catalog")}>
+              {monitorRun && !!site.issues.length && <Link className="supplier-monitor-issues" href={supplierUrl(site.domain, "catalog") + "#review-issues"}>
                 {site.issues.length} מוצרים דורשים בדיקה <IconFwd/>
               </Link>}
               {(site.baseline_at || counts[i] > 0 || !!stockCounts?.get(site.domain)) &&
@@ -158,19 +158,20 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
   }
   if (view === "product" && item && /^\d+$/.test(item)) {
     const card = await readSupplierProductCard(domain, item);
+    const reviewHref = from === "review" ? supplierUrl(domain, "catalog") + "#review-issues" : undefined;
     return (
       <>
         <div className="admin-section-heading">
           <div className="supplier-toolbar">
             <AdminBackLink
-              href={supplierUrl(domain, "catalog", { cat, page: pageParam || "1", ...(importedOnly ? { status } : {}) }) + "#catalog-item-" + item}
-              label={importedOnly ? "חזרה למוצרים שיובאו" : "חזרה לקטלוג"}
+              href={reviewHref ?? supplierUrl(domain, "catalog", { cat, page: pageParam || "1", ...(importedOnly ? { status } : {}) }) + "#catalog-item-" + item}
+              label={reviewHref ? "חזרה לרשימת הבדיקה" : importedOnly ? "חזרה למוצרים שיובאו" : "חזרה לקטלוג"}
             />
             {home}
           </div>
           {heading}
         </div>
-        <SupplierPreview key={domain + item} {...card} />
+        <SupplierPreview key={domain + item} {...card} reviewHref={reviewHref} />
       </>
     );
   }

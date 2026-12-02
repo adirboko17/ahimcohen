@@ -7,6 +7,8 @@ import { AdminBackLink } from "./AdminBackLink";
 import { useSupplierFeed } from "./useSupplierFeed";
 import { SupplierLocatedCatalog } from "./SupplierLocatedCatalog";
 import { SupplierPublicationStatus, useSupplierPublicationProgress } from "./SupplierPublicationStatus";
+import { SupplierIssueReason, SupplierIssueStatus, useSupplierIssueDecision, type SupplierIssueState } from "./SupplierIssueReview";
+import { explainSupplierIssue, supplierIssueLabels, type SupplierIssueKind } from "@/lib/suppliers/issue-reasons";
 import { sourceMappingSuggestion, supplierCategoryLabel, technicalSupplierCategory } from "@/lib/suppliers/category-matching";
 import {
   categoryPath,
@@ -430,22 +432,14 @@ export function CategorySetup({ site, collections, initialSearch = "" }: { site:
     </section>
   );
 }
-function ReviewIssue({site,issue,image,loading,disabled}:{
-  site:Site; issue:Site["issues"][number]; image?:string; loading:boolean; disabled:boolean;
+type IssueDetail = { state: SupplierIssueState; siteUrl?: string };
+function ReviewIssue({site,issue,image,loading,detail,disabled,onResolved}:{
+  site:Site; issue:Site["issues"][number]; image?:string; loading:boolean; detail?:IssueDetail; disabled:boolean;
+  onResolved:(id:string,message:string)=>void;
 }) {
-  const action=useAction(site.domain);
+  const decision=useSupplierIssueDecision(site.domain,issue.id,site.pull_started_at || "",message=>onResolved(issue.id,message));
   const [failedImage,setFailedImage]=useState("");
-  const explanations: Record<string,string> = {
-    "ערך צבע או מידה אינו חד־משמעי.": "הספק מציג וריאציה בלי צבע או מידה ברורים. אי אפשר לקבוע לאיזה שילוב שייך המלאי.",
-    "אפשרויות המוצר אינן יוצרות שילובים ייחודיים.": "רשימת הצבעים והמידות כוללת שילובים כפולים או חסרים. נדרש פירוט תקין מהספק כדי לשייך את המלאי.",
-    "סוג המוצר אינו מוצר רגיל או מוצר עם וריאציות.": "סוג המוצר הזה דורש טיפול נפרד. הייבוא האוטומטי תומך במוצרים רגילים ובמוצרים עם וריאציות.",
-  };
-  function decide(choice:"add"|"remove") {
-    const form=new FormData();
-    form.set("id",issue.id);
-    form.set("run",site.pull_started_at || "");
-    void action.run("issue-"+choice,form);
-  }
+  const state=detail?.state;
   return <li className="supplier-issue">
     <div className="supplier-issue-summary">
       <div className="supplier-issue-photo">
@@ -454,64 +448,171 @@ function ReviewIssue({site,issue,image,loading,disabled}:{
               onError={()=>setFailedImage(image)}/>
           : <span>{loading ? "טוען תמונה…" : "אין תמונה זמינה"}</span>}
       </div>
-      <div><strong>{issue.title}</strong><p>{explanations[issue.message] || issue.message}</p></div>
+      <div className="supplier-issue-body">
+        <div className="supplier-issue-heading">
+          <strong><bdi>{issue.title}</bdi></strong>
+          <SupplierIssueStatus state={state}/>
+        </div>
+        <SupplierIssueReason message={issue.message}/>
+      </div>
     </div>
     <div className="supplier-issue-actions">
-      <button className="btn btn-line" disabled={disabled || action.busy} onClick={()=>decide("add")}>בדוק והוסף לקטלוג</button>
-      <button className="btn btn-line supplier-remove" disabled={disabled || action.busy} onClick={()=>decide("remove")}>הסר מקטלוג הספק</button>
-      {site.platform === "woo" && <a href={`https://${site.domain}/?post_type=product&p=${encodeURIComponent(issue.id)}`} target="_blank" rel="noreferrer">בדף הספק ↗</a>}
+      {state && state !== "missing" && <Link className="btn admin-primary" prefetch={false}
+        href={supplierUrl(site.domain,"product",{item:issue.id,from:"review"})}>פרטי המוצר <IconFwd/></Link>}
+      <button className="btn btn-line" disabled={disabled || !!decision.busy} onClick={()=>decision.decide("add",state)}>
+        {decision.busy === "add" ? "סורק…" : "סרוק שוב ואשר"}</button>
+      <button className="btn btn-line supplier-remove" disabled={disabled || !!decision.busy} onClick={()=>decision.decide("remove",state)}>
+        {decision.busy === "remove" ? "מסיר…" : "הסר מהרשימה"}</button>
+      <span className="supplier-issue-links">
+        {detail?.siteUrl && <a href={detail.siteUrl} target="_blank" rel="noreferrer">באתר שלך ↗</a>}
+        {site.platform === "woo" && <a href={`https://${site.domain}/?post_type=product&p=${encodeURIComponent(issue.id)}`} target="_blank" rel="noreferrer">בדף הספק ↗</a>}
+      </span>
     </div>
-    {action.busy && <small role="status">מעדכן…</small>}{action.feedback}
+    {decision.feedback}
   </li>;
 }
-function ReviewList({site,disabled}:{site:Site;disabled:boolean}) {
-  const missing = site.issues.filter(issue => !issue.image).map(issue => issue.id).join(",");
+function useIssueDetails(domain:string,ids:string) {
   const [images,setImages] = useState<Record<string,string>>({});
+  const [details,setDetails] = useState<Record<string,IssueDetail>>({});
   const [status,setStatus] = useState<"loading"|"error"|"done">("loading");
+  const [imagesFailed,setImagesFailed] = useState(false);
   const [attempt,setAttempt] = useState(0);
   useEffect(() => {
-    if (!missing) return;
+    if (!ids) return;
     const controller = new AbortController();
     async function load() {
-      const ids = missing.split(",");
+      const list = ids.split(",");
       setStatus("loading");
-      for (let start=0; start<ids.length; start+=50) {
+      setImagesFailed(false);
+      for (let start=0; start<list.length; start+=50) {
         const form = new FormData();
-        form.set("action","issue-images");
-        form.set("domain",site.domain);
-        ids.slice(start,start+50).forEach(id => form.append("item",id));
+        form.set("action","issue-details");
+        form.set("domain",domain);
+        list.slice(start,start+50).forEach(id => form.append("item",id));
         const response = await fetch("/admin/suppliers",{method:"POST",body:form,signal:controller.signal});
         if (!response.ok) throw new Error();
         const result = await response.json();
         if (controller.signal.aborted) return;
         setImages(previous => ({...previous,...result.images}));
+        setDetails(previous => ({...previous,...result.states}));
+        if (result.imagesFailed) setImagesFailed(true);
       }
       setStatus("done");
     }
     void load().catch(() => { if (!controller.signal.aborted) setStatus("error"); });
     return () => controller.abort();
-  },[site.domain,missing,attempt]);
+  },[domain,ids,attempt]);
+  return { images, details, status, imagesFailed, retry: () => setAttempt(n => n+1) };
+}
+function ReviewList({site,disabled}:{site:Site;disabled:boolean}) {
+  const router = useRouter();
+  const [resolved,setResolved] = useState<string[]>([]);
+  const [filter,setFilter] = useState<SupplierIssueKind | "all">("all");
+  const [bulk,setBulk] = useState<{done:number;total:number;passed:number;stop:boolean} | null>(null);
+  const stopBulk = useRef(false);
+  const issues = useMemo(() => site.issues.filter(issue => !resolved.includes(issue.id))
+    .map(issue => ({issue, kind: explainSupplierIssue(issue.message).kind})), [site.issues,resolved]);
+  const [ids] = useState(() => site.issues.map(issue => issue.id).join(","));
+  const {images,details,status,imagesFailed,retry} = useIssueDetails(site.domain,ids);
+  const counts = new Map<SupplierIssueKind,number>();
+  for (const {kind} of issues) counts.set(kind,(counts.get(kind) ?? 0)+1);
+  const current = filter === "all" || counts.has(filter) ? filter : "all";
+  const shown = issues.filter(entry => current === "all" || entry.kind === current);
+  const system = counts.get("system") ?? 0;
+  const [notice,setNotice] = useState("");
+  function onResolved(id:string,message:string) {
+    const title = site.issues.find(issue => issue.id === id)?.title;
+    setNotice((title ? title + " · " : "") + message);
+    setResolved(previous => [...previous,id]);
+    router.refresh();
+  }
+  async function rescanAll() {
+    const ids = shown.map(entry => entry.issue.id);
+    if (!ids.length || bulk || !window.confirm(`לסרוק שוב ${ids.length} מוצרים?\nכל מוצר שהבדיקה שלו עוברת יחזור לעדכון אוטומטי וירד מהרשימה. מוצרים שעדיין יש בהם בעיה יישארו ברשימה. שום מוצר לא יוסר מהאתר.`)) return;
+    stopBulk.current = false;
+    let passed = 0;
+    setBulk({done:0,total:ids.length,passed:0,stop:false});
+    for (const [index,id] of ids.entries()) {
+      if (stopBulk.current) break;
+      const form = new FormData();
+      form.set("action","issue-add");
+      form.set("domain",site.domain);
+      form.set("id",id);
+      form.set("run",site.pull_started_at || "");
+      try {
+        const response = await fetch("/admin/suppliers",{method:"POST",body:form});
+        if (response.ok) { passed++; setResolved(previous => [...previous,id]); }
+      } catch {}
+      setBulk({done:index+1,total:ids.length,passed,stop:stopBulk.current});
+    }
+    setBulk(previous => previous && {...previous,stop:true});
+    router.refresh();
+  }
   return <>
-    {missing && status === "error" && <p role="status">טעינת התמונות מהספק נכשלה.{" "}
-      <button className="btn btn-line" onClick={()=>setAttempt(n=>n+1)}>נסה שוב</button></p>}
-    <ul className="supplier-issues">{site.issues.map(issue =>
-      <ReviewIssue key={issue.id} site={site} issue={issue} disabled={disabled}
-        image={issue.image || images[issue.id]} loading={!!missing && status === "loading"}/>)}</ul>
+    {system > 0 && <p className="supplier-review-callout" role="note">
+      <strong>{system} מוצרים נכנסו לרשימה בגלל תקלה זמנית במערכת</strong>, לא בגלל בעיה במוצר. התקלה תוקנה,
+      ולרוב מספיק לסרוק אותם שוב.{" "}
+      {current !== "system" && <button type="button" className="btn btn-line" onClick={()=>setFilter("system")}>הצג רק אותם</button>}
+    </p>}
+    {counts.size > 1 && <div className="supplier-review-filters" role="group" aria-label="סינון לפי סיבה">
+      <button type="button" aria-pressed={current === "all"} onClick={()=>setFilter("all")}>הכול <span>{issues.length}</span></button>
+      {[...counts].sort((a,b) => b[1]-a[1]).map(([kind,count]) =>
+        <button type="button" key={kind} aria-pressed={current === kind} onClick={()=>setFilter(kind)}>
+          {supplierIssueLabels[kind]} <span>{count}</span></button>)}
+    </div>}
+    {shown.length > 1 && <div className="supplier-review-bulk">
+      {bulk && !bulk.stop
+        ? <><span role="status">סורק {bulk.done} מתוך {bulk.total} · {bulk.passed} עברו את הבדיקה</span>
+            <button type="button" className="btn btn-line" onClick={()=>{stopBulk.current = true;}}>עצור</button></>
+        : <><button type="button" className="btn btn-line" disabled={disabled} onClick={()=>void rescanAll()}>
+              סרוק שוב את כל {shown.length} המוצרים {current === "all" ? "ברשימה" : "בקבוצה"}</button>
+            {bulk && <span role="status">{bulk.passed} מתוך {bulk.done} מוצרים עברו את הבדיקה וחזרו לעדכון אוטומטי.</span>}</>}
+    </div>}
+    {notice && <p role="status" className="admin-feedback" data-ok="true"><bdi>{notice}</bdi></p>}
+    {status === "error" && <p role="status">טעינת פרטי המוצרים נכשלה.{" "}
+      <button className="btn btn-line" onClick={retry}>נסה שוב</button></p>}
+    {imagesFailed && <p role="status">חלק מהתמונות לא נטענו מהספק.</p>}
+    {shown.length ? <ul className="supplier-issues">{shown.map(({issue}) =>
+      <ReviewIssue key={issue.id} site={site} issue={issue} disabled={disabled || (!!bulk && !bulk.stop)} onResolved={onResolved}
+        detail={details[issue.id]} image={issue.image || images[issue.id]} loading={status === "loading"}/>)}</ul>
+      : <p role="status">כל המוצרים ברשימה טופלו.</p>}
   </>;
 }
 function CatalogIssues({site,disabled}:{site:Site;disabled:boolean}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [open,setOpen]=useState(false);
+  useEffect(() => {
+    function fromHash() {
+      if (window.location.hash !== "#review-issues" || !dialog.current || dialog.current.open) return;
+      dialog.current.showModal();
+      setOpen(true);
+    }
+    fromHash();
+    window.addEventListener("hashchange",fromHash);
+    return () => window.removeEventListener("hashchange",fromHash);
+  },[]);
+  function close() {
+    dialog.current?.close();
+    if (window.location.hash === "#review-issues") history.replaceState(null,"",window.location.pathname + window.location.search);
+  }
   return <>
     {!!site.issues.length && <button className="supplier-review-trigger" onClick={()=>{dialog.current?.showModal();setOpen(true);}}>
       <span className="supplier-review-count">{site.issues.length}</span>מוצרים דורשים בדיקה <span aria-hidden="true">←</span>
     </button>}
-    <dialog ref={dialog} onClose={()=>setOpen(false)} className="supplier-dialog" aria-labelledby="supplier-review-title">
-      <header><h2 id="supplier-review-title">מוצרים שדורשים בדיקה</h2>
-        <button className="btn btn-line" onClick={()=>dialog.current?.close()}>סגור</button></header>
-      <p>לכל מוצר מוצגת סיבת העיכוב. אפשר לסרוק אותו שוב ולהוסיף לקטלוג אם הבדיקה מצליחה, או להסיר אותו מהקטלוג של הספק.</p>
-      {disabled && <p role="status">ההחלטות זמינות בסיום המשיכה הנוכחית.</p>}
-      {site.issues.length ? open && <ReviewList key={site.domain} site={site} disabled={disabled}/> :
+    <dialog ref={dialog} onClose={()=>{setOpen(false);close();}} className="supplier-dialog supplier-review-dialog" aria-labelledby="supplier-review-title">
+      <header><h2 id="supplier-review-title">מוצרים שדורשים בדיקה <span className="supplier-review-count">{site.issues.length}</span></h2>
+        <button className="btn btn-line" onClick={close}>סגור</button></header>
+      <section className="supplier-review-intro">
+        <p><strong>מה זה?</strong> בכל סריקה המערכת מעדכנת אוטומטית את המלאי והמחיר של המוצרים מהספק. כשמשהו במוצר לא ברור,
+          המערכת לא מנחשת: היא עוצרת את העדכון של המוצר הזה ומעבירה אותו לכאן כדי שתחליטו. <strong>שום מוצר לא נמחק ולא ירד מהאתר.</strong></p>
+        <dl className="supplier-review-legend">
+          <div><dt>פרטי המוצר</dt><dd>פותח את המוצר לבדיקה בלי לשנות כלום. משם אפשר להחליט.</dd></div>
+          <div><dt>סרוק שוב ואשר</dt><dd>בודק את המוצר מול הספק. אם הבדיקה עוברת, המוצר חוזר לעדכון אוטומטי ויורד מהרשימה.</dd></div>
+          <div><dt>הסר מהרשימה</dt><dd>מפסיק לטפל במוצר ומסתיר אותו מקטלוג הספק. המוצר לא יורד מהאתר.</dd></div>
+        </dl>
+      </section>
+      {disabled && <p role="status" className="supplier-review-callout">סריקת ספק פעילה כרגע. אפשר לעיין ברשימה, וההחלטות יהיו זמינות בסיום הסריקה.</p>}
+      {site.issues.length ? open && <ReviewList key={site.domain + site.pull_started_at} site={site} disabled={disabled}/> :
         <p role="status">כל המוצרים ברשימה טופלו.</p>}
     </dialog>
   </>;

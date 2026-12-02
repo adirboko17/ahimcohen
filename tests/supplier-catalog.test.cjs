@@ -80,6 +80,23 @@ test("a supplier can set or clear the brand fallback without changing other supp
   await assert.rejects(settings.saveSupplierDefaultBrand("redback.co.il", "https://redback.co.il"), /שם מותג תקין/);
 });
 
+test("supplier review reasons explain stored scan messages in plain Hebrew", () => {
+  const { explainSupplierIssue } = moduleFor("issue-reasons");
+  const kind = message => explainSupplierIssue(message).kind;
+  assert.equal(kind("monitor?.onStockApplied is not a function"), "system");
+  assert.equal(kind("רשימת הווריאציות השתנתה. יש לבדוק את ההתאמה לפני עדכון המלאי."), "variants");
+  assert.equal(kind("וריאציה מקושרת חסרה בקטלוג הספק."), "variants");
+  assert.equal(kind("ערך צבע או מידה אינו חד־משמעי."), "options");
+  assert.equal(kind("הספק רשם יותר מפעם אחת את אותו שילוב: scott-מידות 45.5 · scott-מידות 41."), "options");
+  assert.equal(kind("לא ניתן לזהות באופן חד־משמעי את הצבעים והאפשרויות בדגם 506"), "options");
+  assert.equal(kind("הקטלוג הציבורי לא זמין בדומיין הזה (HTTP 404)."), "unavailable");
+  assert.equal(kind("אין מידות שמוצעות למכירה או שאזלו מהמלאי."), "unavailable");
+  assert.equal(kind("Shopify טרם אישרה באתר את זמינות כל הווריאציות. לחצו על סרוק עכשיו לבדיקה חוזרת."), "shopify");
+  const other = explainSupplierIssue("מטבע החנות שונה ממטבע הספק.");
+  assert.equal(other.kind, "other");
+  assert.equal(other.detail, "מטבע החנות שונה ממטבע הספק.");
+  assert.match(explainSupplierIssue("TypeError: x").title, /תקלה זמנית/);
+});
 test("a product category choice validates the storefront path, and a publish retry resumes from the linked product", async () => {
   const model = moduleFor("catalog-model");
   const site = { domain: "example.com", percent: 10, issues: [] };
@@ -121,6 +138,7 @@ test("a product category choice validates the storefront path, and a publish ret
     }, "@/lib/suppliers/brand": supplierBrand,
     "@/lib/suppliers/brand-settings": testBrandSettings,
     "@/lib/suppliers/located-catalog": {},
+    "@/lib/suppliers/issue-reasons": moduleFor("issue-reasons"),
     "@/lib/suppliers/category-assignment": assignment,
     "@/lib/suppliers/storefront-collections": { supplierStorefrontCollections: async () => [
       { id: "my-category", manual: true, published: true, paths: [{ parent: "אביזרים", sub: "" }] },

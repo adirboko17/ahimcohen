@@ -915,6 +915,50 @@ div.admin-product-suggestions { padding: 14px; color: var(--muted); }
 .supplier-issue-photo span{padding:4px;text-align:center;font-size:12px;color:#53564f}
 .supplier-issue p{font-size:14px;color:#53564f;margin:3px 0 9px}
 .supplier-issue .admin-feedback{color:inherit}
+.supplier-review-dialog{width:min(820px,calc(100vw - 32px));max-height:88dvh}
+.supplier-review-dialog header{position:sticky;top:calc(-1 * clamp(16px,3vw,26px));z-index:1;background:#fff;padding-block:4px 10px;
+  margin-top:-4px;border-bottom:1px solid var(--admin-border)}
+.supplier-review-dialog header h2{display:flex;align-items:center;gap:10px}
+.supplier-review-dialog header .supplier-review-count{font-size:15px;color:#674b18}
+.supplier-review-intro{margin:14px 0;padding:14px 16px;background:var(--admin-soft);border:1px solid var(--admin-border);border-radius:8px}
+.supplier-review-intro>p{margin:0 0 12px;line-height:1.6}
+.supplier-review-legend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0}
+.supplier-review-legend div{padding:10px 12px;background:#fff;border:1px solid var(--admin-border);border-radius:6px}
+.supplier-review-legend dt{font-weight:700;margin-bottom:3px}
+.supplier-review-legend dd{margin:0;font-size:13px;line-height:1.5;color:#53564f}
+.supplier-review-callout{margin:12px 0;padding:10px 14px;background:#fff7e5;border:1px solid #e9ce90;border-radius:8px;color:#4f3a12;line-height:1.55}
+.supplier-review-callout .btn{min-height:30px;padding:2px 10px;font-size:13px;margin-inline-start:4px}
+.supplier-review-filters{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.supplier-review-filters button{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border:1px solid var(--admin-border);
+  border-radius:999px;background:#fff;color:inherit;font:inherit;font-size:13px;cursor:pointer}
+.supplier-review-filters button span{background:var(--admin-soft);border-radius:999px;padding:0 7px;font-size:12px;font-weight:650}
+.supplier-review-filters button[aria-pressed="true"]{background:#24302a;border-color:#24302a;color:#fff}
+.supplier-review-filters button[aria-pressed="true"] span{background:#ffffff2e}
+.supplier-review-bulk{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 12px;font-size:14px}
+.supplier-issue-summary{align-items:flex-start}
+.supplier-issue-body{flex:1;min-width:0}
+.supplier-issue-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-bottom:6px}
+.supplier-issue-state{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:650;
+  white-space:nowrap;background:#eef0ec;color:#53564f}
+.supplier-issue-state[data-state="live"]{background:#e3f3e7;color:#1d6b35}
+.supplier-issue-state[data-state="hidden"]{background:#e8eef8;color:#2c4f86}
+.supplier-issue-state[data-state="catalog"],.supplier-issue-state[data-state="missing"]{background:#f1efea;color:#5e574a}
+.supplier-issue-reason{padding:8px 12px;border-inline-start:3px solid #e2b553;background:#fffcf4;border-radius:0 6px 6px 0}
+.supplier-issue-reason[data-kind="system"]{border-inline-start-color:#9aa39c;background:#f7f8f6}
+.supplier-issue-reason>strong{display:block;font-size:14px}
+.supplier-issue .supplier-issue-reason p,.supplier-issue-reason p{margin:3px 0;font-size:13.5px;line-height:1.55;color:#53564f}
+.supplier-issue-reason .supplier-issue-next{color:#2d312c}
+.supplier-issue-technical{margin-top:4px;font-size:12px;color:#6b6e68}
+.supplier-issue-technical summary{cursor:pointer}
+.supplier-issue-technical bdi{display:block;margin-top:3px;font-family:ui-monospace,monospace;overflow-wrap:anywhere}
+.supplier-issue-actions .supplier-issue-links{display:inline-flex;gap:12px;margin-inline-start:auto;font-size:14px}
+.supplier-issue-panel{display:grid;gap:8px;margin-bottom:18px;padding:16px 18px;background:#fffaf0;border:1px solid #e9ce90;border-radius:10px}
+.supplier-issue-panel header{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.supplier-issue-panel h3,.supplier-issue-panel>p{margin:0}
+.supplier-issue-panel>p{line-height:1.55}
+.supplier-issue-panel .supplier-issue-steps{font-weight:650}
+@media(max-width:640px){.supplier-review-legend{grid-template-columns:1fr}
+  .supplier-issue-actions .supplier-issue-links{margin-inline-start:0}}
 .supplier-publish-dialog{max-width:470px}
 @media(max-width:600px){.supplier-pricing-controls,.supplier-batch-buttons,.supplier-batch-bar>label{width:100%}
   .supplier-batch-buttons>.btn{flex:1}.supplier-pricing-controls>label{margin-inline-end:auto}}

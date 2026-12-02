@@ -8,6 +8,7 @@ import type { SupplierBrand } from "@/lib/suppliers/brand";
 import type { Preview } from "@/lib/suppliers/storage";
 import type { SupplierCollectionOption } from "@/lib/suppliers/storefront-collections";
 import { IconCheck, IconFwd, IconSearch } from "./icons";
+import { SupplierIssueDecision } from "./SupplierIssueReview";
 
 type Props = {
   id: string;
@@ -22,6 +23,8 @@ type Props = {
   domain: string;
   finalPrices: Record<string, number>;
   scanError: string | null;
+  issue?: { message: string; run: string; locked: boolean };
+  reviewHref?: string;
   embedded?: boolean;
   onUpdated?: () => void;
 };
@@ -39,7 +42,7 @@ function priceRange(prices: number[], currency: string) {
 }
 
 export function SupplierPreview({ id, row, brand, collections, selected, proposedCategory, shopifyUrl, siteUrl,
-  canPublish, domain, finalPrices, scanError, embedded, onUpdated }: Props) {
+  canPublish, domain, finalPrices, scanError, issue, reviewHref, embedded, onUpdated }: Props) {
   const router = useRouter();
   const confirmPublish = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState("");
@@ -120,6 +123,8 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
   }
 
   return <article className="admin-panel supplier-preview">
+    {issue && <SupplierIssueDecision id={id} domain={domain} issue={issue} linked={linked} live={!!siteUrl}
+      reviewHref={reviewHref} onUpdated={onUpdated} />}
     <div className="supplier-product-overview">
       <div className="supplier-product-media">
         <div className="supplier-product-photo">
