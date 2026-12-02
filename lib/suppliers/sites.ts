@@ -7,11 +7,11 @@ import { catalogPageSize, descendants, type Site } from "./catalog-model";
 import { canonicalDomain, sourceReader } from "./public-source";
 import { catalogPage, discoverCategories, readWooProduct, wooThumbnail } from "./woocommerce";
 import { discoverShopify, indexShopifyPage, readShopifyProduct } from "./shopify-source";
+import { nextNightlyMonitorAt } from "./monitor-schedule";
 import { markScanError, previews, savePreview, shopFilter, supplierRequest } from "./storage";
 
 const sitesTable = "ahim_supplier_sites";
 const dailyMonitorHours = 24;
-const nextDailyMonitorAt = (now: number) => new Date(now + dailyMonitorHours * 60 * 60 * 1000).toISOString();
 const monitorWorkWindowMs = 45_000;
 const maxMonitorRounds = 12;
 const monitorContinuationTopic = "supplier-monitor-continue";
@@ -53,7 +53,7 @@ export async function discoverSite(input: string) {
       source = await discoverShopify(await sourceReader(domain));
     }
     const saved = await updateSite(domain, { ...source, discovered_at: new Date().toISOString(), last_error: null,
-      ...(site?.baseline_at && !site.next_monitor_at ? { next_monitor_at: nextDailyMonitorAt(Date.now()) } : {}) },
+      ...(site?.baseline_at && !site.next_monitor_at ? { next_monitor_at: nextNightlyMonitorAt(Date.now()) } : {}) },
       { state: "not.in.(queued,running)" });
     if (!saved.length) throw new Error("רשימת האוספים תוכל להתעדכן בסיום המשיכה.");
     return domain;
@@ -133,6 +133,11 @@ export async function setPercent(domain: string, percent: number) {
   await updateSite(domain, { percent });
 }
 type CatalogJob = Pick<Site, "domain" | "run_kind"> & { pull_started_at?: string | null };
+async function finishScan(domain: string, values: Partial<Site> & { lease: null }, owned: Record<string, string>) {
+  // Keep the lease while leaving running, so the legacy database trigger cannot replace the fixed nightly slot.
+  const saved = await updateSite(domain, { state: "queued" }, { ...owned, select: "domain" });
+  return saved.length ? updateSite(domain, values, owned) : [];
+}
 async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStockApplied: () => void) {
   const token = randomUUID();
   const lease = () => new Date(Date.now() + 180000).toISOString();
@@ -265,29 +270,29 @@ async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStoc
       pulled++;
     }
     const finishedAt = page.more ? null : Date.now();
-    const monitorReady = site.baseline_at || (site.run_kind === "pull" && (pulled > 0 || issues.length === 0));
-    const saved = await updateSite(
-      domain,
-      {
-        state: page.more ? "queued" : "complete",
-        cursor_page: site.cursor_page + 1,
-        ...sampled(offset + page.products.length),
-        pull_total: page.total,
-        page_count: page.pages,
-        pulled,
-        issues,
-        lease: null,
-        lease_until: null,
-        attempts: 0,
-        last_error: null,
-        finished_at: finishedAt === null ? null : new Date(finishedAt).toISOString(),
-        ...(finishedAt === null ? {} : {
-          source_index: {},
-          next_monitor_at: monitorReady ? nextDailyMonitorAt(finishedAt) : null,
-        }),
-      },
-      owned,
-    );
+    const progress = {
+      cursor_page: site.cursor_page + 1,
+      ...sampled(offset + page.products.length),
+      pull_total: page.total,
+      page_count: page.pages,
+      pulled,
+      issues,
+      lease: null,
+      lease_until: null,
+      attempts: 0,
+      last_error: null,
+    };
+    if (finishedAt === null) {
+      return (await updateSite(domain, { ...progress, state: "queued" }, { ...owned, select: "domain" })).length > 0;
+    }
+    const baselineReady = site.run_kind === "pull" && (pulled > 0 || issues.length === 0);
+    const finished = new Date(finishedAt).toISOString();
+    const saved = await finishScan(domain, {
+      ...progress, state: "complete", source_index: {}, finished_at: finished,
+      next_monitor_at: site.baseline_at || baselineReady ? nextNightlyMonitorAt(finishedAt) : null,
+      ...(baselineReady ? { baseline_at: finished, baseline_exceptions: [...new Set(issues.map(issue => issue.id))] } : {}),
+      ...(site.run_kind === "monitor" && !issues.length ? { last_monitor_ok: finished } : {}),
+    }, owned);
     if (!page.more && saved.length && site.pull_started_at) {
       try {
         const { readSupplierCategoryReport } = await import("./category-review-cache");
@@ -296,22 +301,18 @@ async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStoc
         console.error("Supplier category report failed after pull", site.domain, message(error));
       }
     }
-    return page.more;
+    return false;
   } catch (e) {
     const attempts = site.attempts + 1;
     const retry = attempts < 3;
-    await updateSite(
-      domain,
-      {
-        state: retry ? "queued" : "failed",
-        attempts,
-        last_error: message(e),
-        lease: null,
-        lease_until: retry ? retryAt(e) ?? new Date(Date.now() + attempts * 10000).toISOString() : null,
-        ...(!retry && site.baseline_at ? { next_monitor_at: nextDailyMonitorAt(Date.now()) } : {}),
-      },
-      owned,
-    );
+    const failure = { attempts, last_error: message(e), lease: null };
+    if (retry) {
+      await updateSite(domain, { ...failure, state: "queued",
+        lease_until: retryAt(e) ?? new Date(Date.now() + attempts * 10000).toISOString() }, owned);
+    } else {
+      await finishScan(domain, { ...failure, state: "failed", lease_until: null,
+        next_monitor_at: site.baseline_at ? nextNightlyMonitorAt(Date.now()) : null }, owned);
+    }
     return false;
   }
 }
@@ -356,8 +357,71 @@ async function enqueueMonitorContinuations(jobs: CatalogJob[]) {
     }
   }));
 }
-export async function startQueuedSupplierScan(domain: string, startedAt: string | null) {
-  await enqueueMonitorContinuations(await processScanBatches([{ domain, run_kind: "monitor", pull_started_at: startedAt }]));
+
+type MonitorJob = CatalogJob & Pick<Site, "lease_until" | "pull_started_at">;
+const workerFirst = (domain: string) => /^(www\.)?worker\.co\.il$/.test(domain) ? 0 : 1;
+async function firstMonitorJob() {
+  const jobs = await supplierRequest<MonitorJob>(sitesTable, "GET", {
+    ...shopFilter(), removed_at: "is.null", state: "in.(queued,running)", run_kind: "eq.monitor",
+    select: "domain,run_kind,pull_started_at,lease_until",
+  });
+  jobs.sort((a, b) => (Date.parse(a.pull_started_at ?? "") || 0) - (Date.parse(b.pull_started_at ?? "") || 0) ||
+    workerFirst(a.domain) - workerFirst(b.domain) || a.domain.localeCompare(b.domain));
+  return jobs[0];
+}
+const waitingForLease = (job: MonitorJob) => Date.parse(job.lease_until ?? "") > Date.now();
+
+async function repairLegacyMonitorSlots() {
+  const now = Date.now();
+  const sites = await supplierRequest<Pick<Site, "domain" | "state" | "finished_at" | "next_monitor_at">>(sitesTable, "GET", {
+    ...shopFilter(), removed_at: "is.null", run_kind: "eq.monitor", state: "in.(complete,failed)", monitor_hours: "eq.24",
+    baseline_at: "not.is.null", next_monitor_at: "gt." + new Date(now).toISOString(),
+    select: "domain,state,finished_at,next_monitor_at",
+  });
+  await Promise.all(sites.map(site => {
+    const expected = nextNightlyMonitorAt(site.finished_at ? Date.parse(site.finished_at) : now);
+    if (Date.parse(expected) === Date.parse(site.next_monitor_at!)) return;
+    return updateSite(site.domain, { next_monitor_at: expected }, {
+      state: "eq." + site.state, finished_at: site.finished_at ? "eq." + site.finished_at : "is.null",
+      next_monitor_at: "eq." + site.next_monitor_at, select: "domain",
+    });
+  }));
+}
+
+async function processMonitorQueue(requested?: MonitorContinuation) {
+  // A namespaced settings row coordinates the scanner across invocations and deployments.
+  const lockTable = "ahim_admin_settings";
+  const lockKey = "supplier-monitor:" + shopDomain();
+  await supplierRequest(lockTable, "POST", { on_conflict: "shop_domain", select: "shop_domain" },
+    { shop_domain: lockKey }, "resolution=ignore-duplicates,return=representation");
+  const token = randomUUID();
+  const scope = { shop_domain: "eq." + lockKey, select: "shop_domain" };
+  const now = Date.now();
+  const claimed = await supplierRequest(lockTable, "PATCH", {
+    ...scope, or: `(writer.is.null,lease_until.lt.${new Date(now).toISOString()})`,
+  }, { writer: token, lease_until: new Date(now + 310_000).toISOString() });
+  if (!claimed.length) return;
+  let continuation: CatalogJob | undefined;
+  try {
+    if (!requested) await repairLegacyMonitorSlots();
+    const head = await firstMonitorJob();
+    if (!head || waitingForLease(head)) return;
+    if (requested && (head.domain !== requested.domain || (head.pull_started_at !== requested.startedAt &&
+      Date.parse(head.pull_started_at ?? "") !== Date.parse(requested.startedAt ?? "")))) return;
+    const [remaining] = await processScanBatches([head]);
+    if (remaining) continuation = remaining;
+    else {
+      const next = await firstMonitorJob();
+      if (next && !waitingForLease(next)) continuation = next;
+    }
+  } finally {
+    await supplierRequest(lockTable, "PATCH", { ...scope, writer: "eq." + token }, { writer: null, lease_until: null });
+  }
+  if (continuation) await enqueueMonitorContinuations([continuation]);
+}
+
+export function startQueuedSupplierScan(domain: string, startedAt: string | null) {
+  return processMonitorQueue({ domain, startedAt });
 }
 // Each page is a durable checkpoint. Another server can resume an expired lease.
 export async function processCatalogJobs() {
@@ -370,7 +434,8 @@ export async function processCatalogJobs() {
     order: "domain",
   });
   await processNextImport();
-  await enqueueMonitorContinuations(await processScanBatches(due));
+  await processScanBatches(due.filter(job => job.run_kind !== "monitor"));
+  if (due.some(job => job.run_kind === "monitor")) await processMonitorQueue();
 }
 let active: Promise<void> | undefined;
 export function wakeCatalogWorker() {

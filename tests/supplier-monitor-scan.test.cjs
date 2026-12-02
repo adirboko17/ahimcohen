@@ -14,20 +14,32 @@ function load(file, dependencies) {
   return exports;
 }
 
-test("supplier scans queue the current checkpoint, resume immediately, and renew daily monitoring", async t => {
+const schedule = load("lib/suppliers/monitor-schedule.ts", {});
+
+test("the nightly supplier slot stays at 01:00 Jerusalem time through daylight-saving changes", () => {
+  const next = input => schedule.nextNightlyMonitorAt(Date.parse(input));
+  assert.equal(next("2026-12-02T22:59:59.000Z"), "2026-12-02T23:00:00.000Z");
+  assert.equal(next("2026-12-02T23:00:00.000Z"), "2026-12-03T23:00:00.000Z");
+  assert.equal(next("2026-07-02T21:59:59.000Z"), "2026-07-02T22:00:00.000Z");
+  assert.equal(next("2026-10-24T21:59:59.000Z"), "2026-10-24T22:00:00.000Z");
+  assert.equal(next("2026-10-24T22:20:00.000Z"), "2026-10-25T23:00:00.000Z");
+  assert.equal(next("2026-10-24T23:20:00.000Z"), "2026-10-25T23:00:00.000Z");
+});
+
+test("supplier scans resume from their checkpoint and hand off to the next site in the nightly queue", async t => {
   const previousEnvironment = process.env.VERCEL_ENV;
   process.env.VERCEL_ENV = "production";
   t.after(() => {
     if (previousEnvironment === undefined) delete process.env.VERCEL_ENV;
     else process.env.VERCEL_ENV = previousEnvironment;
   });
-  const domain = "supplier.example";
+  const domain = "www.worker.co.il";
   const baseline = "2026-11-30T12:00:00.000Z";
   const otherDomain = "other.example";
   const rows = new Map([
     [domain, { domain, baseline_at: baseline, monitor_hours: 0, state: "complete", selection: ["17"],
       platform: "woo", discovered_at: new Date(Date.now() + 60000).toISOString(), issues: [{ id: "5" }] }],
-    [otherDomain, { domain: otherDomain, state: "queued" }],
+    [otherDomain, { domain: otherDomain, state: "queued", run_kind: "pull" }],
   ]);
   const requests = [];
   const reads = [];
@@ -39,7 +51,9 @@ test("supplier scans queue the current checkpoint, resume immediately, and renew
   let slow = false;
   t.mock.method(Date, "now", () => wallClock() + elapsed);
   let sourceUnavailable = false;
+  let lockOwner = null;
   const sites = load("lib/suppliers/sites.ts", {
+    "./monitor-schedule": schedule,
     "./catalog-model": { catalogPageSize: 12, descendants: selection => selection },
     "@/lib/shopify/config": { shopDomain: () => "shop.example" },
     "@vercel/queue": { send: async (...args) => continuations.push(args) },
@@ -57,16 +71,30 @@ test("supplier scans queue the current checkpoint, resume immediately, and renew
       shopFilter: () => ({ shop_domain: "eq.shop.example" }),
       previews: async (supplier, filters) => {
         reads.push(supplier);
-        assert.equal(supplier, domain);
+        if (supplier !== domain) return [];
         return linkedIds.filter(id => !filters.source_id || id > filters.source_id.slice(3))
           .slice(0, Number(filters.limit)).map(source_id => ({ source_id }));
       },
       supplierRequest: async (table, method, filters, update) => {
+        if (table === "ahim_admin_settings") {
+          if (method === "POST") {
+            assert.equal(update.shop_domain, "supplier-monitor:shop.example");
+            return [];
+          }
+          assert.equal(filters.shop_domain, "eq.supplier-monitor:shop.example");
+          if (update.writer && lockOwner) return [];
+          if (update.writer === null) assert.equal(filters.writer, "eq." + lockOwner);
+          lockOwner = update.writer;
+          return [{ shop_domain: "supplier-monitor:shop.example" }];
+        }
         assert.equal(table, "ahim_supplier_sites");
         assert.equal(filters.shop_domain, "eq.shop.example");
         assert.equal(filters.removed_at, "is.null");
         if (method === "GET" && !filters.domain) {
-          return [...rows.values()].filter(row => ["queued", "running"].includes(row.state)).map(row => ({ ...row }));
+          return [...rows.values()].filter(row => (!filters.run_kind || filters.run_kind === "eq." + row.run_kind) &&
+            (filters.state === "in.(complete,failed)" ? ["complete", "failed"].includes(row.state) &&
+              Date.parse(row.next_monitor_at) > Date.now() :
+              ["queued", "running"].includes(row.state))).map(row => ({ ...row }));
         }
         const row = rows.get(filters.domain.slice(3));
         if (!row) return [];
@@ -82,7 +110,9 @@ test("supplier scans queue the current checkpoint, resume immediately, and renew
         if (filters.run_kind && filters.run_kind !== "eq." + row.run_kind) return [];
         if (filters.pull_started_at && filters.pull_started_at !== "eq." + row.pull_started_at) return [];
         if (filters.state === "in.(queued,running)" && !busy) return [];
+        const legacyTriggerFires = row.state === "running" && ["complete", "failed"].includes(update.state);
         Object.assign(row, update);
+        if (legacyTriggerFires) row.next_monitor_at = new Date(Date.now() + 86_400_000).toISOString();
         return [{ ...row }];
       },
     },
@@ -126,7 +156,7 @@ test("supplier scans queue the current checkpoint, resume immediately, and renew
   assert.equal(site.phase, "catalog");
   assert.equal(rows.get(otherDomain).state, "queued");
   assert.equal(site.state, "complete");
-  assert.equal(Date.parse(site.next_monitor_at) - Date.parse(site.finished_at), 24 * 60 * 60 * 1000);
+  assert.equal(site.next_monitor_at, schedule.nextNightlyMonitorAt(Date.parse(site.finished_at)));
   assert.equal(continuations.length, 0);
 
   rows.delete(otherDomain);
@@ -172,8 +202,7 @@ test("supplier scans queue the current checkpoint, resume immediately, and renew
   await sites.processCatalogJobs();
   assert.equal(site.state, "failed");
   assert.equal(site.monitor_hours, 24);
-  const next = Date.parse(site.next_monitor_at);
-  assert.ok(next >= start + 24 * 60 * 60 * 1000 && next <= Date.now() + 24 * 60 * 60 * 1000);
+  assert.equal(site.next_monitor_at, schedule.nextNightlyMonitorAt(start));
 
   const fresh = { domain: "new.example", state: "idle", baseline_at: null, monitor_hours: 0,
     platform: "woo", categories: [], discovered_at: new Date(Date.now() + 60000).toISOString() };
@@ -183,6 +212,33 @@ test("supplier scans queue the current checkpoint, resume immediately, and renew
   await sites.processCatalogJobs();
   assert.equal(fresh.state, "complete");
   assert.equal(fresh.monitor_hours, 24);
-  assert.equal(Date.parse(fresh.next_monitor_at) - Date.parse(fresh.finished_at), 24 * 60 * 60 * 1000);
+  assert.equal(fresh.next_monitor_at, schedule.nextNightlyMonitorAt(Date.parse(fresh.finished_at)));
   assert.equal(continuations.length, 1);
+
+  const run = new Date().toISOString();
+  const nightly = { run_kind: "monitor", state: "queued", phase: "linked", pull_started_at: run,
+    lease_until: null, next_monitor_at: null, linked_cursor: "", baseline_at: baseline, monitor_hours: 24,
+    issues: [], attempts: 0, selection: [], categories: [], pull_all: true, cursor_page: 1, pulled: 0,
+    pull_checked: 0, platform: "woo", discovered_at: new Date(Date.now() + 60_000).toISOString() };
+  const redback = { ...nightly, domain: "redback.co.il" };
+  const outline = { ...nightly, domain: "www.outline.co.il" };
+  rows.set(redback.domain, redback);
+  rows.set(outline.domain, outline);
+  Object.assign(site, nightly);
+
+  await deliverContinuation({ domain: redback.domain, startedAt: run });
+  assert.equal(redback.state, "queued");
+  await Promise.all([sites.processCatalogJobs(), sites.processCatalogJobs()]);
+  assert.equal(site.state, "complete");
+  assert.equal(redback.state, "queued");
+  assert.equal(outline.state, "queued");
+  assert.equal(continuations.at(-1)[1].domain, redback.domain);
+  await deliverContinuation(continuations.at(-1)[1]);
+  assert.equal(redback.state, "complete");
+  assert.equal(outline.state, "queued");
+  assert.equal(continuations.at(-1)[1].domain, outline.domain);
+  await deliverContinuation(continuations.at(-1)[1]);
+  assert.equal(outline.state, "complete");
+  assert.equal(lockOwner, null);
+  assert.equal(redback.next_monitor_at, outline.next_monitor_at);
 });

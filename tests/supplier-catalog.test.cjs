@@ -10,7 +10,7 @@ function moduleFor(name, deps = {}) {
   }).outputText;
   const out = {};
   new Function("require", "exports", js)((id) => deps[id] ?? (id === "@/lib/brands" ? moduleFor("../brands")
-    : id === "./outline-model-sku" ? moduleFor("outline-model-sku") : require(id)), out);
+    : id === "./outline-model-sku" || id === "./monitor-schedule" ? moduleFor(id.slice(2)) : require(id)), out);
   return out;
 }
 const categoryPlacement = moduleFor("../category-placement");

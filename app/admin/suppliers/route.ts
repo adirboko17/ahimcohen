@@ -165,7 +165,7 @@ export async function POST(request: Request) {
       await registerCloudWorker();
       const startedAt = await queueMonitorScan(site);
       after(() => startQueuedSupplierScan(site.domain, startedAt));
-      return Response.json({ message: "הסריקה הידנית נשלחה להפעלה. ההתקדמות תופיע כאן." }, { status: 202 });
+      return Response.json({ message: "הסריקה הידנית נוספה לתור. ההתקדמות תופיע כאן כשתתחיל." }, { status: 202 });
     }
     if (action === "pull" || action === "map") {
       const entries: unknown = JSON.parse(String(form.get("mappings") || "{}"));
