@@ -320,7 +320,9 @@ export async function previewSupplierChanges(row: Preview): Promise<SupplierChan
 }
 
 export async function refreshLinkedProduct(row: Preview, publish: boolean,
-  monitor?: { startedAt: string | null; onStockApplied: () => void }, scanned?: SupplierProduct) {
+  monitor?: { startedAt: string | null; onStockApplied: () => void } | (() => void), scanned?: SupplierProduct) {
+  const scan = typeof monitor === "function" ? undefined : monitor;
+  const onStockApplied = typeof monitor === "function" ? monitor : scan?.onStockApplied;
   if (publish && row.review_state === "ignored") throw new Error(supplierImportExcluded);
   return withLinkedProductLock(row, async (token, locked = row) => {
     row = locked;
@@ -352,7 +354,7 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean,
     }
     const synced = live && !gone ? await syncSupplierVariants(row, token, product, fresh) : null;
     if (synced?.draft) row = { ...row, draft_snapshot: synced.draft };
-    if (synced) monitor?.onStockApplied();
+    if (synced) onStockApplied?.();
     const linkedProduct = synced?.product ?? product;
     let priceRow = row;
     let priceProduct = linkedProduct;
@@ -370,24 +372,24 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean,
       priceProduct = branded.product;
     }
     const domain = productDomain(row.snapshot);
-    if (monitor && live) await recoverStockUpdate(domain, row.source_id, linkedProduct, monitor.onStockApplied);
+    if (scan && live) await recoverStockUpdate(domain, row.source_id, linkedProduct, scan.onStockApplied);
     const plan = stockPlan(linkedProduct, fresh, live);
     let event: string | undefined;
-    if (monitor && live) {
+    if (scan && live) {
       const changes: StockChange[] = plan.filter(item => item.before !== item.after).map(item => ({
         variantId: item.id, sku: item.sku, options: item.options, before: item.before, after: item.after, siteAvailable: item.sellable,
       }));
       if (changes.length) {
-        event = await stageStockUpdate(domain, row.source_id, fresh.title, channelProduct.handle, changes, monitor.startedAt);
+        event = await stageStockUpdate(domain, row.source_id, fresh.title, channelProduct.handle, changes, scan.startedAt);
       }
     }
     await syncAvailability(id, plan);
     if (!live) await makeVisible(channelProduct);
     await verifyOnSite(plan);
-    if (plan.some(item => item.changed || item.supplierSku !== undefined)) monitor?.onStockApplied();
+    if (plan.some(item => item.changed || item.supplierSku !== undefined)) onStockApplied?.();
     if (event) await finishStockUpdate(domain, event, true);
     const pricesChanged = await syncSupplierPrices(priceRow, token, priceProduct, fresh);
-    if (pricesChanged) monitor?.onStockApplied();
+    if (pricesChanged) onStockApplied?.();
     await savePreview(fresh);
     return { live: true, handle: channelProduct.handle, pricesChanged };
   });

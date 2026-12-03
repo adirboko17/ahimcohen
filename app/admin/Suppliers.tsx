@@ -76,6 +76,7 @@ async function content({ site: domain, view, cat = "", page: pageParam, item, st
             attempts: site.attempts, cursor_page: site.cursor_page, page_count: site.page_count,
             pull_all: site.pull_all, index_group: site.index_group,
             platform: site.platform, indexCollections: indexCollectionTotal(site),
+            retryCount: site.issues.filter(issue => issue.retry === "queued").length,
           } : undefined;
           const monitorRun = site.run_kind === "monitor";
           return {

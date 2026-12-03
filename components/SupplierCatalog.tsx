@@ -80,7 +80,7 @@ export function RemoveSupplier({ domain, pulling }: { domain: string; pulling: b
   );
 }
 type PullStatus = Pick<Site, "run_kind" | "phase" | "state" | "pull_checked" | "pull_total" | "pull_started_at" | "pull_sampled_at" | "attempts" | "cursor_page" | "page_count" | "pull_all" | "index_group" | "platform"> &
-  (Pick<Site, "categories" | "selection"> | { indexCollections: number });
+  (Pick<Site, "categories" | "selection" | "issues"> | { indexCollections: number; retryCount: number });
 
 function estimatedTime(seconds: number | null, step: string) {
   if (seconds === null) return "";
@@ -193,7 +193,7 @@ export function MonitorSettings({ domain, ready, last, next, busy, progress }: {
           scheduled ? "מעקב אוטומטי · פעם ביום" : ready ? "ממתין לתזמון יומי" : "ממתין למשיכת קטלוג"}
       </span>
     </header>
-    {progress ? <MonitorProgress key={progress.pull_started_at + progress.phase} progress={progress} /> :
+    {progress ? <PullProgress site={progress} /> :
       ready && next ? <MonitorCountdown key={next} next={next} /> :
         <small className="supplier-monitor-last">{ready ? "טרם נקבע מועד לבדיקה הבאה." :
           "המעקב היומי יתחיל לאחר משיכת הקטלוג הראשונה."}</small>}
@@ -238,6 +238,11 @@ export function RefreshWhileBusy({ active, interval = 4000, nextAt }: { active: 
 }
 
 export function PullProgress({ site }: { site: PullStatus }) {
+  const retryCount = "retryCount" in site ? site.retryCount : site.issues.filter(issue => issue.retry === "queued").length;
+  if (retryCount) return <div className="supplier-pull-progress" role="status">
+    <strong>סריקה חוזרת בעקבות תקלות זמניות</strong>
+    <span>{retryCount === 1 ? "נשאר מוצר אחד לבדיקה חוזרת" : `נשארו ${retryCount.toLocaleString("he-IL")} מוצרים לבדיקה חוזרת`}</span>
+  </div>;
   if (site.run_kind === "monitor") return <MonitorProgress key={site.pull_started_at + site.phase} progress={site} />;
   return <CatalogPullProgress site={site} />;
 }
@@ -553,8 +558,8 @@ function ReviewList({site,disabled}:{site:Site;disabled:boolean}) {
   }
   return <>
     {system > 0 && <p className="supplier-review-callout" role="note">
-      <strong>{system} מוצרים נכנסו לרשימה בגלל תקלה זמנית במערכת</strong>, לא בגלל בעיה במוצר. התקלה תוקנה,
-      ולרוב מספיק לסרוק אותם שוב.{" "}
+      <strong>{system} מוצרים ממתינים לבדיקה בעקבות תקלה טכנית.</strong>{" "}
+      אפשר לנסות לסרוק אותם שוב מכאן.{" "}
       {current !== "system" && <button type="button" className="btn btn-line" onClick={()=>setFilter("system")}>הצג רק אותם</button>}
     </p>}
     {counts.size > 1 && <div className="supplier-review-filters" role="group" aria-label="סינון לפי סיבה">

@@ -15,6 +15,7 @@ function load(file, dependencies) {
 }
 
 const schedule = load("lib/suppliers/monitor-schedule.ts", {});
+const reasons = load("lib/suppliers/issue-reasons.ts", {});
 
 test("stock report searches the current scan before pagination and includes product images", async () => {
   const domain = "redback.co.il";
@@ -73,30 +74,65 @@ test("supplier scans resume from their checkpoint and hand off to the next site 
   t.mock.method(Date, "now", () => wallClock() + elapsed);
   let sourceUnavailable = false;
   let lockOwner = null;
+  let retryScenario = false;
+  const catalogReads = [];
+  const savedPreviews = [];
+  const stockInvalidations = [];
+  const productRow = source_id => ({ source_id, shopify_product_id: `shopify-${source_id}`,
+    snapshot: { title: `Product ${source_id}`, images: [] } });
+  class SupplierProductUnavailable extends Error {}
   const sites = load("lib/suppliers/sites.ts", {
     "./monitor-schedule": schedule,
-    "./catalog-model": { catalogPageSize: 12, descendants: selection => selection },
+    "./issue-reasons": reasons,
+    "./catalog-model": { catalogPageSize: 12, descendants: selection => selection, SupplierProductUnavailable },
     "@/lib/shopify/config": { shopDomain: () => "shop.example" },
+    "next/cache": { revalidateTag: tag => stockInvalidations.push(tag) },
     "@vercel/queue": { send: async (...args) => continuations.push(args) },
     "./import-queue": { processNextImport: async () => {} },
-    "./public-source": { sourceReader: async () => {
+    "./public-source": { sourceReader: async supplier => {
       if (sourceUnavailable) throw new Error("Supplier unavailable");
+      return supplier;
     } },
-    "./woocommerce": { catalogPage: async () => ({ products: [], total: 0, pages: 0, more: false }) },
+    "./woocommerce": { catalogPage: async supplier => {
+      if (!retryScenario || supplier !== domain) return { products: [], total: 0, pages: 0, more: false };
+      catalogReads.push("catalog");
+      elapsed += 50_000;
+      return { products: [{ id: "90", name: "New product" }], total: 1, pages: 1, more: false };
+    }, wooThumbnail: () => undefined, readWooProduct: async () => { throw new DOMException("Request expired", "TimeoutError"); },
+    scanWooProduct: async (supplier, id) => {
+      assert.equal(supplier, domain);
+      catalogReads.push(id);
+      return { id };
+    } },
     "./category-review-cache": { readSupplierCategoryReport: async () => {} },
     "./publication": { refreshLinkedProduct: async (row, publish, monitor) => {
       assert.equal(publish, false);
       assert.equal(monitor.startedAt, rows.get(domain).pull_started_at);
       refreshed.push(row.source_id);
       if (slow) elapsed += 15_000;
+      if (retryScenario) {
+        const retrying = rows.get(domain).issues.some(issue => issue.retry === "queued");
+        if (retrying) elapsed += 50_000;
+        if (row.source_id === "01") {
+          if (!retrying) throw new TypeError("onStockApplied is not a function");
+          monitor.onStockApplied();
+        }
+        if (row.source_id === "02") throw new Error("ערך צבע או מידה אינו חד־משמעי.");
+        if (row.source_id === "03") throw new Error("Supplier catalog (HTTP 503)");
+        if (row.source_id === "04") throw new Error("Supplier catalog (HTTP 404)");
+      }
+      return { live: true };
     } },
     "./storage": {
       shopFilter: () => ({ shop_domain: "eq.shop.example" }),
+      getPreview: async (supplier, id) => linkedIds.includes(id) ? productRow(id) : undefined,
+      markScanError: async () => {},
+      savePreview: async (product, notifyIfNew) => { savedPreviews.push([product.id, notifyIfNew]); },
       previews: async (supplier, filters) => {
         reads.push(supplier);
         if (supplier !== domain) return [];
         return linkedIds.filter(id => !filters.source_id || id > filters.source_id.slice(3))
-          .slice(0, Number(filters.limit)).map(source_id => ({ source_id }));
+          .slice(0, Number(filters.limit)).map(productRow);
       },
       supplierRequest: async (table, method, filters, update) => {
         if (table === "ahim_admin_settings") {
@@ -264,4 +300,33 @@ test("supplier scans resume from their checkpoint and hand off to the next site 
   assert.equal(outline.state, "complete");
   assert.equal(lockOwner, null);
   assert.equal(redback.next_monitor_at, outline.next_monitor_at);
+
+  await t.test("the end-of-scan retry checkpoints each transient product and leaves unresolved and permanent issues", async () => {
+    retryScenario = true;
+    refreshed.length = 0;
+    const startedAt = await sites.queueMonitorScan(site);
+    await sites.startQueuedSupplierScan(domain, startedAt);
+    assert.equal(site.state, "queued");
+    assert.deepEqual(refreshed, linkedIds);
+    assert.deepEqual(catalogReads, ["catalog"]);
+    assert.deepEqual(site.issues.filter(issue => issue.retry === "queued").map(issue => issue.id), ["01", "03", "90"]);
+    const firstRetry = continuations.at(-1);
+    await deliverContinuation(firstRetry[1]);
+    assert.deepEqual(refreshed.slice(-1), ["01"]);
+    assert.deepEqual(stockInvalidations, ["shop-catalog"]);
+    assert.ok(!site.issues.some(issue => issue.id === "01"));
+    const secondRetry = continuations.at(-1);
+    assert.notEqual(secondRetry[2].idempotencyKey, firstRetry[2].idempotencyKey);
+    await deliverContinuation(secondRetry[1]);
+    assert.equal(site.issues.find(issue => issue.id === "03").retry, "tried");
+    await deliverContinuation(continuations.at(-1)[1]);
+    assert.equal(site.pull_started_at, startedAt);
+    assert.equal(site.state, "complete");
+    assert.equal(site.pull_checked, 1);
+    assert.equal(site.pulled, 1);
+    assert.deepEqual(refreshed, [...linkedIds, "01", "03"]);
+    assert.deepEqual(catalogReads, ["catalog", "90"]);
+    assert.deepEqual(savedPreviews, [["90", true]]);
+    assert.deepEqual(site.issues.map(issue => issue.id), ["02", "03", "04"]);
+  });
 });

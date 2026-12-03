@@ -10,7 +10,7 @@ function moduleFor(name, deps = {}) {
   }).outputText;
   const out = {};
   new Function("require", "exports", js)((id) => deps[id] ?? (id === "@/lib/brands" ? moduleFor("../brands")
-    : id === "./outline-model-sku" || id === "./monitor-schedule" ? moduleFor(id.slice(2)) : require(id)), out);
+    : ["./outline-model-sku", "./monitor-schedule", "./issue-reasons"].includes(id) ? moduleFor(id.slice(2)) : require(id)), out);
   return out;
 }
 const categoryPlacement = moduleFor("../category-placement");
@@ -95,7 +95,19 @@ test("supplier review reasons explain stored scan messages in plain Hebrew", () 
   const other = explainSupplierIssue("מטבע החנות שונה ממטבע הספק.");
   assert.equal(other.kind, "other");
   assert.equal(other.detail, "מטבע החנות שונה ממטבע הספק.");
-  assert.match(explainSupplierIssue("TypeError: x").title, /תקלה זמנית/);
+  assert.match(explainSupplierIssue("TypeError: x").title, /תקלה טכנית/);
+  assert.match(explainSupplierIssue("onStockApplied is not a function").title, /תקלה זמנית/);
+});
+
+test("only recognized transient supplier errors are eligible for an automatic retry", () => {
+  const { isTemporarySupplierError } = moduleFor("issue-reasons");
+  assert.equal(isTemporarySupplierError(new Error("Shopify טרם אישרה את זמינות המוצר.")), true);
+  assert.equal(isTemporarySupplierError(Object.assign(new Error("Supabase failed"), { status: 503 })), true);
+  assert.equal(isTemporarySupplierError(new Error("transport interrupted", { cause: Object.assign(new Error("socket error"), { code: "ECONNRESET" }) })), true);
+  assert.equal(isTemporarySupplierError(new Error("HTTP 429")), true);
+  assert.equal(isTemporarySupplierError(new Error("HTTP 404")), false);
+  assert.equal(isTemporarySupplierError(new Error("TypeError: unknown is not iterable")), false);
+  assert.equal(isTemporarySupplierError(Object.assign(new Error("Access denied to Shopify."), { status: 502 })), false);
 });
 test("a product category choice validates the storefront path, and a publish retry resumes from the linked product", async () => {
   const model = moduleFor("catalog-model");

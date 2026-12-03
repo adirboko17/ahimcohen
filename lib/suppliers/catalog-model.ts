@@ -25,6 +25,14 @@ export function publicMediaUrl(value: string, base?: string) {
 
 export type SourceCategory = { id: string; parent: string; name: string; count: number; handle?: string };
 export type ShopifyIndex = Record<string, { handle: string; title?: string; categories: string[]; image?: string }>;
+export type SupplierScanIssue = {
+  id: string;
+  title: string;
+  message: string;
+  categories?: string[];
+  image?: string;
+  retry?: "eligible" | "queued" | "tried";
+};
 export function formatMonitorCountdown(seconds: number) {
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map(part => String(part).padStart(2, "0"))
@@ -61,7 +69,7 @@ export type Site = {
   pull_sampled_at: string | null;
   pull_checked: number;
   pull_total: number | null;
-  issues: { id: string; title: string; message: string; categories?: string[]; image?: string }[];
+  issues: SupplierScanIssue[];
   last_error: string | null;
   discovered_at: string | null;
   finished_at: string | null;

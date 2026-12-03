@@ -41,9 +41,11 @@ export async function adminGraphQL<T>(query: string, variables: Record<string, u
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": await adminToken(shop) },
     body: JSON.stringify({ query, variables }),
   });
-  const body = await response.json().catch(() => null) as { data?: T; errors?: unknown[] } | null;
+  const body = await response.json().catch(() => null) as { data?: T; errors?: { extensions?: { code?: string } }[] } | null;
   if (!response.ok || body?.errors?.length || !body?.data) {
-    throw new Error("Shopify Admin לא השלימה את הפעולה. בדקו את הרשאות המוצרים והפרסום.");
+    const throttled = response.ok && body?.errors?.some(error => error.extensions?.code === "THROTTLED");
+    if (throttled) throw Object.assign(new Error("Shopify Admin הגבילה זמנית את קצב הבקשות (HTTP 429)."), { status: 429 });
+    throw Object.assign(new Error("Shopify Admin לא השלימה את הפעולה. בדקו את הרשאות המוצרים והפרסום."), { status: response.status });
   }
   return body.data;
 }

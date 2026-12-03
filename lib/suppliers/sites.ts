@@ -3,12 +3,13 @@ import { processNextImport } from "./import-queue";
 import { createHash, randomUUID } from "node:crypto";
 import { revalidateTag } from "next/cache";
 import { shopDomain } from "@/lib/shopify/config";
-import { catalogPageSize, descendants, SupplierProductUnavailable, type Site } from "./catalog-model";
+import { catalogPageSize, descendants, SupplierProductUnavailable, type Site, type SupplierScanIssue } from "./catalog-model";
 import { canonicalDomain, sourceReader } from "./public-source";
-import { catalogPage, discoverCategories, readWooProduct, wooThumbnail } from "./woocommerce";
+import { catalogPage, discoverCategories, readWooProduct, scanWooProduct, wooThumbnail } from "./woocommerce";
 import { discoverShopify, indexShopifyPage, readShopifyProduct } from "./shopify-source";
+import { isTemporarySupplierError } from "./issue-reasons";
 import { nextNightlyMonitorAt } from "./monitor-schedule";
-import { markScanError, previews, savePreview, shopFilter, supplierRequest } from "./storage";
+import { getPreview, markScanError, previews, savePreview, shopFilter, supplierRequest } from "./storage";
 
 const sitesTable = "ahim_supplier_sites";
 const dailyMonitorHours = 24;
@@ -35,6 +36,22 @@ async function updateSite(
 }
 const message = (e: unknown) => (e instanceof Error ? e.message : "קריאת הספק נכשלה.");
 const retryAt = (e: unknown) => e instanceof Error && "retryAt" in e && typeof e.retryAt === "string" ? e.retryAt : null;
+function scanIssue(details: Omit<SupplierScanIssue, "message" | "retry">, error: unknown): SupplierScanIssue {
+  return { ...details, message: message(error), ...(isTemporarySupplierError(error) ? { retry: "eligible" } : {}) };
+}
+
+function queueIssueRetries(issues: SupplierScanIssue[]) {
+  const byProduct = new Map<string, SupplierScanIssue>();
+  for (const issue of issues) {
+    const retry = issue.retry === "eligible" || (issue.retry === undefined && isTemporarySupplierError(issue.message));
+    const previous = byProduct.get(issue.id);
+    // Keep a reviewable issue when the linked and catalog passes disagree about the same product.
+    if (!previous || (previous.retry === "queued" && (!retry || issue.categories))) {
+      byProduct.set(issue.id, retry ? { ...issue, retry: "queued" } : issue);
+    }
+  }
+  return [...byProduct.values()];
+}
 export async function discoverSite(input: string) {
   const domain = await canonicalDomain(input);
   const [site] = await supplierRequest<Pick<Site, "baseline_at" | "next_monitor_at">>(
@@ -138,6 +155,65 @@ async function finishScan(domain: string, values: Partial<Site> & { lease: null 
   const saved = await updateSite(domain, { state: "queued" }, { ...owned, select: "domain" });
   return saved.length ? updateSite(domain, values, owned) : [];
 }
+type ScanProgress = Pick<Site, "issues" | "pulled"> & Partial<Site>;
+async function finishSuccessfulScan(site: Site, progress: ScanProgress, owned: Record<string, string>) {
+  const { pulled, issues } = progress;
+  const finishedAt = Date.now();
+  const finished = new Date(finishedAt).toISOString();
+  const baselineReady = site.run_kind === "pull" && (pulled > 0 || issues.length === 0);
+  const saved = await finishScan(site.domain, {
+    ...progress, state: "complete", source_index: {}, finished_at: finished,
+    lease: null, lease_until: null, attempts: 0, last_error: null,
+    next_monitor_at: site.baseline_at || baselineReady ? nextNightlyMonitorAt(finishedAt) : null,
+    ...(baselineReady ? { baseline_at: finished, baseline_exceptions: [...new Set(issues.map(issue => issue.id))] } : {}),
+    ...(site.run_kind === "monitor" && !issues.length ? { last_monitor_ok: finished } : {}),
+  }, owned);
+  if (saved.length && site.pull_started_at) {
+    try {
+      const { readSupplierCategoryReport } = await import("./category-review-cache");
+      await readSupplierCategoryReport(site);
+    } catch (error) {
+      console.error("Supplier category report failed after pull", site.domain, message(error));
+    }
+  }
+  return false;
+}
+
+async function retryScanIssue(site: Site, issue: SupplierScanIssue, owned: Record<string, string>, onStockApplied: () => void) {
+  const { domain, run_kind, pull_started_at } = site;
+  let remaining = site.issues.filter(item => item.id !== issue.id);
+  let pulled = site.pulled;
+  let backoff = null;
+  try {
+    const row = await getPreview(domain, issue.id);
+    if (!site.excluded_ids?.includes(issue.id) && row?.review_state !== "ignored") {
+      if (row?.shopify_product_id) {
+        const { refreshLinkedProduct } = await import("./publication");
+        const monitor = run_kind === "monitor" ? { startedAt: pull_started_at, onStockApplied } : undefined;
+        const { live } = await refreshLinkedProduct(row, false, monitor);
+        if (live && !monitor) onStockApplied();
+      } else {
+        const categoryIds = issue.categories ?? site.source_index?.[issue.id]?.categories ?? row?.category_ids ?? [];
+        const snapshot = site.platform === "shopify"
+          ? await readShopifyProduct(await sourceReader(domain), domain, issue.id, site.currency!,
+            site.pull_all ? [] : site.categories.filter(category => categoryIds.includes(category.id)), site.categories)
+          : await scanWooProduct(domain, issue.id);
+        await savePreview(snapshot, run_kind === "monitor" && !site.baseline_exceptions?.includes(issue.id));
+        pulled++;
+      }
+    }
+  } catch (error) {
+    backoff = retryAt(error);
+    remaining = site.issues.map(item => item.id === issue.id ? { ...item, message: message(error), retry: "tried" } : item);
+  }
+  const progress = { issues: remaining, pulled, pull_sampled_at: new Date().toISOString() };
+  if (!remaining.some(item => item.retry === "queued")) return finishSuccessfulScan(site, progress, owned);
+  const leaseUntil = backoff && Date.parse(backoff) > Date.now() ? backoff : null;
+  const saved = await updateSite(domain, { ...progress, state: "queued", lease: null, lease_until: leaseUntil,
+    attempts: 0, last_error: null }, { ...owned, select: "domain" });
+  return saved.length > 0 && !leaseUntil ? "retry" : false;
+}
+
 async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStockApplied: () => void) {
   const token = randomUUID();
   const lease = () => new Date(Date.now() + 180000).toISOString();
@@ -154,6 +230,8 @@ async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStoc
   if (!site) return false;
   const owned = { lease: "eq." + token };
   try {
+    const pendingRetry = site.issues.find(issue => issue.retry === "queued");
+    if (pendingRetry) return await retryScanIssue(site, pendingRetry, owned, onStockApplied);
     const firstPage = site.phase !== "linked" && site.cursor_page === 1 && (site.platform === "woo" ||
       (site.phase === "index" && site.index_group === 0 && site.index_page === 1));
     if (firstPage && site.pull_started_at && (!site.discovered_at || Date.parse(site.discovered_at) < Date.parse(site.pull_started_at))) {
@@ -177,7 +255,7 @@ async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStoc
         } catch (e) {
           if (retryAt(e)) throw e;
           if (!site.excluded_ids?.includes(row.source_id))
-            issues.push({ id: row.source_id, title: row.snapshot.title, image: row.snapshot.images[0], message: message(e) });
+            issues.push(scanIssue({ id: row.source_id, title: row.snapshot.title, image: row.snapshot.images[0] }, e));
         }
         if (!(await updateSite(domain, { linked_cursor: row.source_id, issues, pull_sampled_at: new Date().toISOString() },
           { ...owned, select:"domain" })).length) return false;
@@ -241,30 +319,25 @@ async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStoc
       let snapshot;
       try {
         snapshot = await p.read();
-      } catch (first) {
-        if (retryAt(first)) throw first;
-        try {
-          snapshot = await p.read();
-        } catch (e) {
-          if (retryAt(e)) throw e;
-          const linkedRow = linkedById.get(String(p.id));
-          if (e instanceof SupplierProductUnavailable && linkedRow) {
-            // The linked phase of a monitor run already marked this product sold out.
-            if (site.run_kind === "monitor") continue;
-            try {
-              const { refreshLinkedProduct } = await import("./publication");
-              if ((await refreshLinkedProduct(linkedRow, false)).live) onStockApplied();
-            } catch (error) {
-              if (retryAt(error)) throw error;
-              issues.push({ id: p.id, title: p.name, image: p.image, message: message(error) });
-            }
-            continue;
+      } catch (e) {
+        if (retryAt(e)) throw e;
+        const linkedRow = linkedById.get(p.id);
+        if (e instanceof SupplierProductUnavailable && linkedRow) {
+          // The linked phase of a monitor run already marked this product sold out.
+          if (site.run_kind === "monitor") continue;
+          try {
+            const { refreshLinkedProduct } = await import("./publication");
+            if ((await refreshLinkedProduct(linkedRow, false)).live) onStockApplied();
+          } catch (error) {
+            if (retryAt(error)) throw error;
+            issues.push(scanIssue({ id: p.id, title: p.name, image: p.image }, error));
           }
-          await markScanError(domain, String(p.id), message(e));
-          if (!(e instanceof SupplierProductUnavailable))
-            issues.push({ id: String(p.id), title: p.name, image: p.image, message: message(e), categories: site.source_index?.[p.id]?.categories });
           continue;
         }
+        await markScanError(domain, p.id, message(e));
+        if (!(e instanceof SupplierProductUnavailable))
+          issues.push(scanIssue({ id: p.id, title: p.name, image: p.image, categories: site.source_index?.[p.id]?.categories }, e));
+        continue;
       }
       const row = linkedById.get(snapshot.id);
       if (row && site.run_kind !== "monitor") {
@@ -274,7 +347,7 @@ async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStoc
           if (result.live) onStockApplied();
         } catch (error) {
           if (retryAt(error)) throw error;
-          issues.push({ id: p.id, title: p.name, image: p.image, message: message(error) });
+          issues.push(scanIssue({ id: p.id, title: p.name, image: p.image }, error));
           continue;
         }
       } else if (!row || !issues.some(issue => issue.id === row.source_id)) {
@@ -283,39 +356,24 @@ async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStoc
       }
       pulled++;
     }
-    const finishedAt = page.more ? null : Date.now();
     const progress = {
       cursor_page: site.cursor_page + 1,
       ...sampled(offset + page.products.length),
       pull_total: page.total,
       page_count: page.pages,
       pulled,
-      issues,
+      issues: page.more ? issues : queueIssueRetries(issues),
       lease: null,
       lease_until: null,
       attempts: 0,
       last_error: null,
     };
-    if (finishedAt === null) {
-      return (await updateSite(domain, { ...progress, state: "queued" }, { ...owned, select: "domain" })).length > 0;
+    const retryQueued = progress.issues.some(issue => issue.retry === "queued");
+    if (page.more || retryQueued) {
+      const saved = await updateSite(domain, { ...progress, state: "queued" }, { ...owned, select: "domain" });
+      return saved.length > 0 && (retryQueued ? "retry" : true);
     }
-    const baselineReady = site.run_kind === "pull" && (pulled > 0 || issues.length === 0);
-    const finished = new Date(finishedAt).toISOString();
-    const saved = await finishScan(domain, {
-      ...progress, state: "complete", source_index: {}, finished_at: finished,
-      next_monitor_at: site.baseline_at || baselineReady ? nextNightlyMonitorAt(finishedAt) : null,
-      ...(baselineReady ? { baseline_at: finished, baseline_exceptions: [...new Set(issues.map(issue => issue.id))] } : {}),
-      ...(site.run_kind === "monitor" && !issues.length ? { last_monitor_ok: finished } : {}),
-    }, owned);
-    if (!page.more && saved.length && site.pull_started_at) {
-      try {
-        const { readSupplierCategoryReport } = await import("./category-review-cache");
-        await readSupplierCategoryReport(site);
-      } catch (error) {
-        console.error("Supplier category report failed after pull", site.domain, message(error));
-      }
-    }
-    return false;
+    return await finishSuccessfulScan(site, progress, owned);
   } catch (e) {
     const attempts = site.attempts + 1;
     const retry = attempts < 3;
@@ -339,7 +397,8 @@ async function processScanBatches(jobs: CatalogJob[]) {
       const more: CatalogJob[] = [];
       for (const [index, job] of roundJobs.entries()) {
         if (round > 0 && Date.now() >= deadline) return [...more, ...roundJobs.slice(index)];
-        if (await runPage(job, () => { stockApplied = true; }) && job.run_kind === "monitor") more.push(job);
+        const next = await runPage(job, () => { stockApplied = true; });
+        if (next === "retry" || (next && job.run_kind === "monitor")) more.push(job);
       }
       roundJobs = more;
     }
@@ -354,15 +413,15 @@ async function enqueueMonitorContinuations(jobs: CatalogJob[]) {
   await Promise.all(jobs.map(async job => {
     try {
       const [site] = await supplierRequest<Pick<Site,
-        "pull_started_at" | "phase" | "linked_cursor" | "cursor_page" | "index_group" | "index_page">>(sitesTable, "GET", {
+        "pull_started_at" | "phase" | "linked_cursor" | "cursor_page" | "index_group" | "index_page" | "issues">>(sitesTable, "GET", {
         ...where(job.domain), run_kind: "eq.monitor", state: "eq.queued", lease_until: "is.null",
         pull_started_at: job.pull_started_at ? "eq." + job.pull_started_at : "is.null",
-        select: "pull_started_at,phase,linked_cursor,cursor_page,index_group,index_page",
+        select: "pull_started_at,phase,linked_cursor,cursor_page,index_group,index_page,issues",
       });
       if (!site) return;
       const message: MonitorContinuation = { domain: job.domain, startedAt: site.pull_started_at };
       const key = createHash("sha256").update(JSON.stringify([shopDomain(), message, site.phase, site.linked_cursor,
-        site.cursor_page, site.index_group, site.index_page])).digest("hex");
+        site.cursor_page, site.index_group, site.index_page, site.issues.find(issue => issue.retry === "queued")?.id])).digest("hex");
       const { send } = await import("@vercel/queue");
       await send(monitorContinuationTopic, message, { idempotencyKey: key, retentionSeconds: 3600 });
     } catch (error) {

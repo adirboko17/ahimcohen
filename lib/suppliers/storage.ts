@@ -47,7 +47,7 @@ async function supplierResponse(
     },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!response.ok) throw new Error("שמירת נתוני הספק או קריאתם מ־Supabase נכשלה.");
+  if (!response.ok) throw Object.assign(new Error("שמירת נתוני הספק או קריאתם מ־Supabase נכשלה."), { status: response.status });
   return response;
 }
 export async function supplierRequest<T>(...args: Parameters<typeof supplierResponse>) {

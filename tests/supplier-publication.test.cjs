@@ -402,3 +402,11 @@ test("monitor stock reporting survives a failed verification without repeating t
   await f.api.refreshLinkedProduct(f.row, false, monitor);
   assert.deepEqual(f.events, ["verify","save"]);
 });
+
+test("legacy stock scan callbacks are invoked without requiring a monitor object", async () => {
+  const f = fixture();
+  f.state.status = "ACTIVE";
+  f.state.onSite = true;
+  await f.api.refreshLinkedProduct(f.row, false, () => f.events.push("invalidate"));
+  assert.deepEqual(f.events, ["stock", "verify", "invalidate", "save"]);
+});
