@@ -129,6 +129,7 @@ export type SaleCampaign = {
 };
 
 export type AdminStore = {
+  faceDecisions?: import("./face-reviews").FaceDecisions;
   businessQuoteProductIds?: string[];
   colorMappings?: import("../color-families").ColorMappings;
   categoryPlacements?: import("../category-placement").CategoryPlacement[];

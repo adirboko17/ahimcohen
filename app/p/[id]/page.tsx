@@ -4,6 +4,7 @@ import { ProductView } from "@/components/ProductView";
 import { StructuredData } from "@/components/StructuredData";
 import { bundleCartProductId, visibleQuantityOffers, type PublishedBundle } from "@/lib/admin/models";
 import { managedBundleProducts } from "@/lib/admin/bundle-catalog";
+import { applyApprovedFaces } from "@/lib/admin/face-reviews";
 import { readAdminStore } from "@/lib/admin/storage";
 import { publishedReviews } from "@/lib/admin/reviews";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
@@ -71,7 +72,7 @@ export default async function Page({ params, searchParams }: Props) {
   const setSetting = admin.sets.find(setting => setting.id === handle);
   const shownBundles = offerSelection ?? bundles;
   return <>
-    {isBaseSelection && <StructuredData data={productStructuredData(source)} />}
+    {isBaseSelection && <StructuredData data={productStructuredData(applyApprovedFaces([source], admin.faceDecisions)[0])} />}
     <CatalogSeed catalog={await catalogSeed(catalogSelectors.product(handle, setSetting, shownBundles))}>
       <ProductView id={handle} desc={source.desc} setSetting={setSetting} reviews={reviews} bundles={shownBundles} initialBundle={initialBundle}
         fromQuantityOffer={fromQuantityOffer} initialColor={initialColor} initialSize={initialSize} />

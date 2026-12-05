@@ -7,7 +7,7 @@ import { adminDatabase, adminRequest, previewAdminDatabase } from "./database";
 import { DEFAULT_HERO, type AdminStore } from "./models";
 
 const settingsPath = "/rest/v1/ahim_admin_settings";
-const previewFields = ["categoryPlacements", "categoryAdjustments", "bundles", "offers", "hiddenQuantityOffers", "businessQuoteProductIds"] as const;
+const previewFields = ["categoryPlacements", "categoryAdjustments", "bundles", "offers", "hiddenQuantityOffers", "businessQuoteProductIds", "faceDecisions"] as const;
 type PreviewSettings = Pick<AdminStore, typeof previewFields[number]>;
 const initial = (): AdminStore => ({
   sets: [],
@@ -36,6 +36,7 @@ export const readAdminStore = cache(async (): Promise<AdminStore> => {
     const [settings] = await response.json() as Partial<PreviewSettings>[];
     return {
       ...initial(),
+      faceDecisions: settings?.faceDecisions ?? {},
       categoryPlacements: settings?.categoryPlacements ?? [],
       categoryAdjustments: settings?.categoryAdjustments ?? {},
       bundles: settings?.bundles ?? [],

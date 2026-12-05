@@ -1,0 +1,16 @@
+.panel { display: grid; gap: 16px; }
+.controls, .actions, .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.controls select { max-width: 100%; min-height: 42px; }
+.filters button { border: 1px solid #bfc7c9; border-radius: 6px; background: white; color: #24282a; padding: 8px 12px; cursor: pointer; }
+.filters button[aria-pressed="true"] { background: #203238; color: white; }
+.message { margin: 0; }
+.message:empty { display: none; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,370px),1fr)); gap: 16px; }
+.card { display: grid; align-content: start; gap: 12px; padding: 16px; }
+.card header { display: grid; gap: 3px; }
+.card small { color: #4b5558; }
+.photos { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.photos figure { margin: 0; }
+.photos figcaption { margin-bottom: 5px; font-size: .85rem; }
+.photos img { display: block; width: 100%; height: clamp(160px,20vw,270px); object-fit: contain; background: #f2f3f3; }
+.actions button { min-height: 40px; }

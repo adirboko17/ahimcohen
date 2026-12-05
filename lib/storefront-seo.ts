@@ -52,6 +52,7 @@ export function productStructuredData(product: Product) {
   const soldOut = !!product.choices?.length && product.choices.every(choice => !choice.available);
   const price = shownVariant?.price ?? product.price;
   const images = [...new Set([shownVariant?.image, ...(product.imgs ?? [])])]
+    .map(image => image?.startsWith("/media/face-reviews/") ? storefrontUrl(image) : image)
     .filter((image): image is string => !!image && image.startsWith("https://"))
     .slice(0, 8);
 
