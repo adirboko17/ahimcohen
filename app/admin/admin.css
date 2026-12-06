@@ -164,6 +164,15 @@
 .admin-set-editor .set-extra { border-inline-start: 3px solid var(--admin-border); padding-inline-start: 12px; }
 .admin-set-editor .btn-line { justify-self: start; }
 .admin-set-grid { list-style: none; margin: 0; padding: 0; }
+.admin-kit-items { display: grid; gap: 12px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.admin-kit-items legend { margin-block-end: 6px; font-weight: 700; }
+.admin-kit-items > .btn-line { justify-self: start; }
+.admin-kit-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; align-items: start; gap: 10px; border-inline-start: 3px solid var(--admin-border); padding-inline-start: 12px; }
+.admin-kit-row > .admin-kit-remove { margin-top: 26px; }
+@media (max-width: 640px) {
+  .admin-kit-row { grid-template-columns: minmax(0, 1fr) 96px; }
+  .admin-kit-row > .admin-kit-remove { grid-column: 1 / -1; justify-self: start; margin-top: 0; }
+}
 .admin-set-photo { display: flex; align-items: center; justify-content: center; gap: 8px; height: clamp(170px, 21vw, 225px); padding: 12px; color: var(--muted); }
 .admin-set-photo > img { flex: 1; min-width: 0; }
 .admin-set-previews { width: 44px; flex: none; display: grid; gap: 6px; }
@@ -1124,3 +1133,13 @@ div.admin-product-suggestions { padding: 14px; color: var(--muted); }
 .admin-newsletter th, .admin-newsletter td { padding: 12px 14px; border-bottom: 1px solid #e7e4da; text-align: start; }
 .admin-newsletter th { background: #f6f5f0; }
 .admin-newsletter tbody tr:last-child td { border-bottom: 0; }
+
+/* Cart rewards editor */
+.cart-rewards-program { display: flex; flex-direction: column; gap: 14px; min-width: 0; margin: 0 0 18px; padding: 20px; }
+.cart-rewards-program legend { float: inline-start; width: 100%; margin-bottom: 2px; padding: 0; font-size: 20px; font-weight: 800; }
+.cart-rewards-tiers { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.cart-rewards-tier { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding: 12px; background: var(--paper); }
+.cart-rewards-tier > .field { flex: 1 1 150px; }
+.cart-rewards-gift-product { flex: 1 1 100%; }
+.cart-rewards-preview { flex: 1 1 140px; align-self: center; font-weight: 700; }
+.cart-rewards-add { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; }

@@ -7,11 +7,11 @@ import { adminDatabase, adminRequest, previewAdminDatabase } from "./database";
 import { DEFAULT_HERO, type AdminStore } from "./models";
 
 const settingsPath = "/rest/v1/ahim_admin_settings";
-const previewFields = ["categoryPlacements", "categoryAdjustments", "bundles", "offers", "hiddenQuantityOffers", "businessQuoteProductIds", "faceDecisions"] as const;
+const previewFields = ["categoryPlacements", "categoryAdjustments", "bundles", "offers", "hiddenQuantityOffers", "businessQuoteProductIds", "faceDecisions", "kits"] as const;
 type PreviewSettings = Pick<AdminStore, typeof previewFields[number]>;
 const initial = (): AdminStore => ({
   sets: [],
-  bundles: [], offers: [], hiddenQuantityOffers: [], labels: [], reviews: [], links: [], sales: [], heroes: [DEFAULT_HERO], activeHero: DEFAULT_HERO.id,
+  bundles: [], kits: [], offers: [], hiddenQuantityOffers: [], labels: [], reviews: [], links: [], sales: [], heroes: [DEFAULT_HERO], activeHero: DEFAULT_HERO.id,
 });
 
 const adminStoreTag = "admin-store";
@@ -40,6 +40,7 @@ export const readAdminStore = cache(async (): Promise<AdminStore> => {
       categoryPlacements: settings?.categoryPlacements ?? [],
       categoryAdjustments: settings?.categoryAdjustments ?? {},
       bundles: settings?.bundles ?? [],
+      kits: settings?.kits ?? [],
       offers: settings?.offers ?? [],
       hiddenQuantityOffers: settings?.hiddenQuantityOffers ?? [],
       businessQuoteProductIds: settings?.businessQuoteProductIds ?? undefined,

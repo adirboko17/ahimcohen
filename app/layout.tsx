@@ -11,6 +11,8 @@ import { CatalogProvider } from "@/lib/catalog-context";
 import { StoreProvider } from "@/lib/store";
 import { loadStorefront, storefrontCatalogBody } from "@/lib/storefront-catalog-data";
 import { customerAuthConfig } from "@/lib/customer-auth-config";
+import { publicCartRewards } from "@/lib/cart-rewards";
+import { FREE_SHIPPING } from "@/lib/catalog";
 import { storefrontIdentity, storefrontOrigin } from "@/lib/storefront-seo";
 import "./globals.css";
 
@@ -61,7 +63,7 @@ async function ShopLayout({ children }: { children: React.ReactNode }) {
   const [{ admin, categories, directory }, { version }] = await Promise.all([loadStorefront(), storefrontCatalogBody()]);
   return (
     <CatalogProvider categories={categories} directory={directory} version={version} colorMappings={admin.colorMappings}>
-      <StoreProvider customerAuth={customerAuthConfig()}>
+      <StoreProvider customerAuth={customerAuthConfig()} cartRewards={publicCartRewards(admin.cartRewards, FREE_SHIPPING)}>
         <StorefrontViews />
         <Shell>{children}</Shell>
       </StoreProvider>

@@ -6,6 +6,7 @@ import { createNewsletterDiscount } from "@/lib/shopify/newsletter-discount";
 import { sendEmail } from "@/lib/email/resend";
 import { welcomeEmail } from "@/lib/email/templates";
 import { adminRequest } from "./database";
+import { readAdminStore } from "./storage";
 
 const table = "/rest/v1/ahim_newsletter_subscribers";
 const shop = () => ({ shop_domain: "eq." + shopDomain() });
@@ -39,7 +40,9 @@ export async function subscribe(email: string) {
   if (subscriber.coupon_sent_at) return;
   const target = { ...shop(), id: "eq." + subscriber.id };
   if (!subscriber.coupon_ready_at) {
-    await createNewsletterDiscount(subscriber.coupon_code, subscriber.created_at);
+    const { cartRewards } = await readAdminStore();
+    await createNewsletterDiscount(subscriber.coupon_code, subscriber.created_at,
+      !!cartRewards?.discounts.active && cartRewards.discounts.combineWithCoupons);
     await adminRequest(table, { method: "PATCH", body: JSON.stringify({ coupon_ready_at: new Date().toISOString() }) },
       { ...target, coupon_ready_at: "is.null" });
   }

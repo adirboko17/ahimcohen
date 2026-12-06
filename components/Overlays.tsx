@@ -8,15 +8,16 @@ import Form from "next/form";
 import Link, { useLinkStatus } from "next/link";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { FREE_SHIPPING, phOf, swatchColor, colorLabel } from "@/lib/catalog";
+import { phOf, swatchColor, colorLabel } from "@/lib/catalog";
 import { useCatalog, useCompleteCatalog } from "@/lib/catalog-context";
 import { categoryProductImage } from "@/lib/category-filters";
 import { fmt, shownPrice } from "@/lib/pricing";
 import { searchCatalogProducts } from "@/lib/product-search";
 import { productSizeOptions, sizeLabel } from "@/lib/sizes";
 import { useScrollLock, useStore } from "@/lib/store";
-import { IconBack, IconBag, IconCase, IconCheck, IconFwd, IconGrid, IconLock, IconPin, IconSearch, IconTruck, IconUser } from "./icons";
+import { IconBack, IconBag, IconCase, IconCheck, IconFwd, IconGrid, IconLock, IconPin, IconSearch, IconUser } from "./icons";
 import { CartContents } from "./CartContents";
+import { CartRewardsBar } from "./CartRewardsBar";
 import { CheckoutButton } from "./CheckoutButton";
 import { useStoreDialog } from "@/lib/use-store-dialog";
 import { AccountLink } from "./AccountLink";
@@ -89,14 +90,7 @@ export function Overlays() {
             ×
           </button>
         </div>
-        {count > 0 && <div className="ship-meter">
-          <span className="cart-shipping-label"><IconTruck /><span>
-            {!priceReady ? "המשלוח יחושב לפי הסכום לאחר ההנחות" : math.total >= FREE_SHIPPING ? "ההזמנה זכאית למשלוח חינם" : `עוד ${fmt(FREE_SHIPPING - math.total)} למשלוח חינם`}
-          </span></span>
-          <div className="bar">
-            <span style={{ width: (priceReady ? Math.min(100, Math.round((math.total / FREE_SHIPPING) * 100)) : 0) + "%" }} />
-          </div>
-        </div>}
+        {count > 0 && <CartRewardsBar />}
         <div className="drawer-body">
           {count === 0 && !s.cartRestored && <p className="muted" role="status" style={{ padding: 24, textAlign: "center" }}>טוענים את הסל…</p>}
           {count === 0 && s.cartRestored && (

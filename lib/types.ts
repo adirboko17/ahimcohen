@@ -10,6 +10,8 @@ export type CartLine = {
   variantId?: string;
   unitPrice?: number;
   packUnits?: PackUnit[];
+  /** The cart gift tier that pays for this unit. */
+  gift?: string;
 };
 
 export type AddItem = [string, number, string, number, PackUnit[]?];

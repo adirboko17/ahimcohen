@@ -11,11 +11,14 @@ import { checkoutReceipt } from "@/lib/shopify/checkout-status";
 import { managedDiscountCodes } from "@/lib/admin/commerce";
 import type { PackUnit } from "@/lib/types";
 
-type CheckoutLine = { pid: string; color: string; size: string; qty: number; variantId?: string; packUnits?: PackUnit[] };
+type CheckoutLine = { pid: string; color: string; size: string; qty: number; variantId?: string; packUnits?: PackUnit[]; gift?: string };
 
 export async function beginShopifyCheckout(lines: CheckoutLine[], expectedTotal?: number) {
   const result = await prepareCart(lines, true);
   if (!result.ok) return result;
+  if (result.rejectedGifts.length) {
+    return { ok: false as const, error: "המתנה שבסל עדיין לא אושרה בקופה. עדכנו את הסל ונסו שוב." };
+  }
   if (expectedTotal !== undefined) {
     try {
       const quote = cartQuote(result.cart, result.drafts);
@@ -33,7 +36,8 @@ export async function quoteShopifyCart(lines: CheckoutLine[], shopperCart = fals
   const result = await prepareCart(lines, shopperCart);
   if (!result.ok) return result;
   try {
-    return { ok: true as const, quote: cartQuote(result.cart, result.drafts) };
+    const quote = cartQuote(result.cart, result.drafts);
+    return { ok: true as const, quote: result.rejectedGifts.length ? { ...quote, rejectedGifts: result.rejectedGifts } : quote };
   } catch {
     return { ok: false as const, error: "לא ניתן לאמת את המחיר או הכמות המבוקשת. נסו לעדכן את הסל." };
   }
@@ -48,6 +52,8 @@ async function prepareCart(lines: CheckoutLine[], shopperCart: boolean) {
     const buyerIp = headerList.get("x-forwarded-for")?.split(",")[0]?.trim() || headerList.get("x-real-ip")?.trim() || undefined;
     const drafts: CartLineDraft[] = [];
     let resolveQuantityOffer: Awaited<ReturnType<typeof import("@/lib/admin/quantity-offer-cart").quantityOfferCartResolver>> | undefined;
+    let resolveGift: Awaited<ReturnType<typeof import("@/lib/admin/cart-rewards").cartGiftResolver>> | undefined;
+    const rejectedGifts: string[] = [];
     for (const line of lines) {
       const product = PM[line.pid];
       const qty = Number(line.qty);
@@ -55,6 +61,15 @@ async function prepareCart(lines: CheckoutLine[], shopperCart: boolean) {
         return { ok: false as const, error: "אחד הפריטים בסל לא זמין." };
       }
       const directId = line.variantId?.trim() ?? "";
+      if (line.gift !== undefined) {
+        const gift = String(line.gift);
+        resolveGift ??= await (await import("@/lib/admin/cart-rewards")).cartGiftResolver();
+        const draft = drafts.some(item => item.configurationKey === `gift:${gift}`) ? null
+          : resolveGift({ gift, pid: String(line.pid), qty, variantId: directId });
+        if (draft) drafts.push(draft);
+        else rejectedGifts.push(gift);
+        continue;
+      }
       if (line.packUnits !== undefined) {
         resolveQuantityOffer ??= await (await import("@/lib/admin/quantity-offer-cart")).quantityOfferCartResolver();
         const configured = resolveQuantityOffer(line.pid, directId, qty, line.packUnits);
@@ -100,10 +115,21 @@ async function prepareCart(lines: CheckoutLine[], shopperCart: boolean) {
         ].filter((attribute): attribute is { key: string; value: string } => attribute !== null),
       });
     }
-    const merged = mergeDrafts(drafts);
-    const discountCodes = await managedDiscountCodes(merged);
-    const cart = await createCart(merged, buyerIp, discountCodes.length ? discountCodes : undefined, shopperCart ? headerList : undefined);
-    return { ok: true as const, cart, drafts: merged };
+    let merged = mergeDrafts(drafts);
+    if (!merged.length) return { ok: false as const, error: "הסל ריק." };
+    const discountCodes = await managedDiscountCodes(merged.filter(draft => !draft.configurationKey?.startsWith("gift:")));
+    const open = () => createCart(merged, buyerIp, discountCodes.length ? discountCodes : undefined, shopperCart ? headerList : undefined);
+    let cart = await open();
+    // A gift line is only sent to checkout when Shopify makes it free.
+    const unpaid = new Set(!merged.some(draft => draft.configurationKey?.startsWith("gift:")) ? []
+      : cart.lines.flatMap(line => line.gift && Number(line.total?.amount) > 0 ? [line.gift] : []));
+    if (unpaid.size) {
+      rejectedGifts.push(...unpaid);
+      merged = merged.filter(draft => !draft.configurationKey?.startsWith("gift:") || !unpaid.has(draft.configurationKey.slice(5)));
+      if (!merged.length) return { ok: false as const, error: "הסל ריק." };
+      cart = await open();
+    }
+    return { ok: true as const, cart, drafts: merged, rejectedGifts };
   } catch (error) {
     if (error instanceof ShopifyError) return { ok: false as const, error: hebrewShopifyError(error.message) };
     return { ok: false as const, error: "לא הצלחנו לפתוח את הקופה של Shopify." };

@@ -4,13 +4,14 @@ import { useCatalog } from "@/lib/catalog-context";
 import { cartGroups, cartGroupPrice } from "@/lib/cart-groups";
 import { fmt } from "@/lib/pricing";
 import { useStore } from "@/lib/store";
+import { CartGifts } from "./CartGifts";
 import { CartItem } from "./CartItem";
 import { CartOfferCompletion } from "./CartOfferCompletion";
 
 export function CartContents({ disabled = false }: { disabled?: boolean }) {
   const { cart, cartQuote } = useStore();
   const { product } = useCatalog();
-  return <>{cartGroups(cart, product).map((group) => {
+  return <>{cartGroups(cart.filter(line => !line.gift), product).map((group) => {
     if (!group.offer) return <CartItem key={group.key} line={group.lines[0]} product={group.product} disabled={disabled} />;
     const count = group.lines.reduce((sum, line) => sum + line.qty, 0);
     const price = cartGroupPrice(group.lines, cartQuote.quote);
@@ -30,5 +31,5 @@ export function CartContents({ disabled = false }: { disabled?: boolean }) {
         <CartItem key={`${line.key}:${index}`} line={{ ...line, qty: 1 }} product={group.product} disabled={disabled} unitNumber={++unitNumber} />,
       ))}
     </section>;
-  })}</>;
+  })}<CartGifts disabled={disabled} /></>;
 }

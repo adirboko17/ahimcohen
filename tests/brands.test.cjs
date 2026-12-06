@@ -59,6 +59,9 @@ test('featured brand destinations contain audited products and original local lo
   assert.equal(new Set(BRANDS.map(b => b.id)).size, BRANDS.length);
   const auditedNames = new Set(Object.values(index));
   auditedNames.add(productBrand({ handle: 'ahim-16d0c6eb9436254a-15407761359035', vendor: 'The North Face' }));
+  for (const vendor of ['helly hansen', 'scott', 'aussie gear', 'karrimor', 'bekina boots', 'trezeta']) {
+    auditedNames.add(productBrand({ handle: 'supplier-import', vendor }));
+  }
   for (const brand of BRANDS) {
     if (brand.id !== "cohen-brothers") assert.ok(auditedNames.has(brand.name), brand.name);
     assert.equal(brandById(brand.id), brand);

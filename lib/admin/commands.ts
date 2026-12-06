@@ -6,7 +6,7 @@ import { CATS, type Product } from "@/lib/catalog";
 import { storefrontCategories } from "@/lib/category-placement";
 import { labelTargetKeys } from "./labels";
 import type { AdminLabel } from "./models";
-import { activeManagedBundleTiers, bundleGroupSnapshot, bundleTierName, quantityOfferTier, type AdminBundle, type AdminHero, type AdminImage, type AdminOffer, type AdminSaveResult, type AdminStore, type HeroDevice, type HeroTarget } from "@/lib/admin/models";
+import { activeManagedBundleTiers, bundleGroupSnapshot, bundleTierName, quantityOfferTier, type AdminBundle, type AdminHero, type AdminImage, type AdminKit, type AdminOffer, type AdminSaveResult, type AdminStore, type HeroDevice, type HeroTarget } from "@/lib/admin/models";
 import { bundleRevision } from "@/lib/admin/bundle-mapping";
 import { AdminEditBusy, changeAdminStore, upsert } from "@/lib/admin/storage";
 import { quantityOffer } from "@/lib/quantity-offers";
@@ -14,7 +14,7 @@ import { syncManagedBundle } from "@/lib/shopify/admin-bundles";
 import { shopDomain } from "@/lib/shopify/config";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
 
-const sections = ["bundles", "offers", "links", "sales", "labels", "heroes"] as const;
+const sections = ["bundles", "kits", "offers", "links", "sales", "labels", "heroes"] as const;
 type Section = typeof sections[number];
 class InvalidInput extends Error {}
 
@@ -207,6 +207,16 @@ export async function saveAdmin(data: FormData): Promise<AdminSaveResult> {
             }
           }
         }
+        if (section === "kits") {
+          const { offer } = store.kits[index];
+          if (offer) {
+            try {
+              await (await import("@/lib/shopify/kit-offer")).archiveKitOffer(offer);
+            } catch {
+              throw new InvalidInput("לא הצלחנו להסיר את מוצר הערכה מ־Shopify. נסו שוב.");
+            }
+          }
+        }
         if (section === "offers") {
           const offer = store.offers[index];
           if (offer.active && offer.sourceVariantIds?.length) {
@@ -266,6 +276,7 @@ async function saveSection(store: AdminStore, section: Section, id: string, data
     await saveHero(store, id, data);
     return;
   }
+  if (section === "kits") return await saveKit(store, id, data);
 
   if (section === "links") {
     const slug = required(data, "slug", 72).toLowerCase();
@@ -359,6 +370,55 @@ async function saveSection(store: AdminStore, section: Section, id: string, data
     if (code) url.searchParams.set("discount", code);
     upsert(store.sales, { id, title: required(data, "title"), productId, variantId, quantity, code, url: url.toString() });
   }
+}
+
+async function saveKit(store: AdminStore, id: string, data: FormData) {
+  const [{ kitRegularTotal, sellableChoices }, { archiveKitOffer, syncKitOffer }] = await Promise.all([import("@/lib/kits"), import("@/lib/shopify/kit-offer")]);
+  const name = required(data, "title", 80);
+  const ids = data.getAll("kitProduct"), quantities = data.getAll("kitQuantity");
+  if (!ids.length || ids.length > 12 || ids.length !== quantities.length) throw new InvalidInput("בחרו מוצר וכמות לכל שורה בערכה (עד 12 מוצרים).");
+  const { products } = await loadShopCatalog();
+  const byId = new Map(products.map((product) => [product.id, product]));
+  const items = ids.map((entry, index): [string, number] => {
+    const product = byId.get(textEntry(entry, 512));
+    if (!product) throw new InvalidInput("בחרו מוצר מהקטלוג לכל שורה בערכה.");
+    if (!sellableChoices(product).length) throw new InvalidInput(`למוצר ${product.name} אין כרגע צבע ומידה זמינים לרכישה.`);
+    return [product.id, number(quantities[index], 1, 100)];
+  });
+  if (new Set(items.map(([productId]) => productId)).size !== items.length) {
+    throw new InvalidInput("כל מוצר יכול להופיע פעם אחת בערכה. עדכנו את הכמות שלו במקום להוסיף שורה נוספת.");
+  }
+  const units = items.reduce((sum, [, quantity]) => sum + quantity, 0);
+  if (units < 2 || units > 100) throw new InvalidInput("ערכה צריכה לכלול בין 2 ל־100 יחידות.");
+  const total = Math.round(number(data.get("total"), .01, 100000, false) * 100) / 100;
+  const regular = kitRegularTotal(items, (productId) => byId.get(productId));
+  if (total >= regular) throw new InvalidInput(`מחיר הערכה צריך להיות נמוך מהמחיר הרגיל של הפריטים (${regular} ₪).`);
+  const previous = store.kits.find((kit) => kit.id === id);
+  const kit: AdminKit = { id, name, items, total, active: data.has("active"), ...(previous?.offer && { offer: previous.offer }) };
+  if (!kit.active) {
+    if (previous?.active && previous.offer) {
+      try {
+        await archiveKitOffer(previous.offer);
+      } catch {
+        throw new InvalidInput("לא הצלחנו להסתיר את מוצר הערכה ב־Shopify. נסו שוב.");
+      }
+    }
+    upsert(store.kits, kit);
+    return;
+  }
+  try {
+    kit.offer = await syncKitOffer(kit, items.map(([productId]) => byId.get(productId)!));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "סנכרון הערכה נכשל.";
+    if (previous?.active) {
+      const restore = previous.items.map(([productId]) => byId.get(productId));
+      if (restore.every(Boolean)) await syncKitOffer(previous, restore as Product[]).catch(() => {});
+      throw new InvalidInput(reason);
+    }
+    upsert(store.kits, { ...kit, active: false });
+    return `הערכה נשמרה כטיוטה ואינה מוצגת בדף הבית. ${reason}`;
+  }
+  upsert(store.kits, kit);
 }
 
 async function saveHero(store: AdminStore, id: string, data: FormData) {

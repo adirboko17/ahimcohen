@@ -249,6 +249,13 @@ function discountTags(base: string[], eligibility: { handle: string } | null, ta
   return tags;
 }
 
+// Automatic sale prices always combine with the cart discount tiers; coupons only when the admin allows it.
+async function combinesWith(method: "code" | "automatic") {
+  const { cartRewards } = await readAdminStore();
+  const coupons = !!cartRewards?.discounts.active && cartRewards.discounts.combineWithCoupons;
+  return { productDiscounts: true, orderDiscounts: method === "automatic" || coupons, shippingDiscounts: true };
+}
+
 function discountValue(unit: "percent" | "fixed", amount: number) {
   return unit === "percent" ? { percentage: amount / 100 } : { discountAmount: { amount: amount.toFixed(2), appliesOnEachItem: true } };
 }
@@ -271,7 +278,7 @@ export async function createPromotion(form: FormData) {
     // Shopify updates variant membership asynchronously after a collection or its scope changes.
     title: offer.title, tags, startsAt: new Date(Date.now() + (eligibility ? eligibilityIndexDelayMs : 0)).toISOString(),
     context: { all: "ALL" },
-    combinesWith: { productDiscounts: true, orderDiscounts: false, shippingDiscounts: true },
+    combinesWith: await combinesWith(offer.method),
     ...(offer.code && { code: offer.code }),
   };
   const items = eligibility ? { collections: { add: [eligibility.id] } }
@@ -509,7 +516,7 @@ export async function updatePromotion(form: FormData) {
   const items = itemInput(current, nextSelection(target, eligibility?.id));
   const delay = !!eligibility && node.discount.status !== "EXPIRED" && !current.collections.some(item => item.id === eligibility.id);
   await submitPromotionUpdate(method, discountNodeId(node), {
-    title: offer.title, tags, ...(offer.code && { code: offer.code }),
+    title: offer.title, tags, ...(offer.code && { code: offer.code }), combinesWith: await combinesWith(method),
     ...(delay && { startsAt: new Date(Date.now() + eligibilityIndexDelayMs).toISOString() }),
     customerGets: { ...(items && { items }), value: discountValue(offer.unit, offer.amount) },
   });

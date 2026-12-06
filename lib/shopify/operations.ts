@@ -125,6 +125,9 @@ const CART_FIELDS = `
     nodes {
       id
       quantity
+      attributes { key value }
+      productDiscounts: discountAllocations { discountedAmount { ${MONEY} } }
+      allDiscounts: discountAllocations(lineLevelOnly: false) { discountedAmount { ${MONEY} } }
       cost {
         subtotalAmount { ${MONEY} }
         totalAmount { ${MONEY} }
@@ -135,7 +138,7 @@ const CART_FIELDS = `
           title
           sku
           price { ${MONEY} }
-          product { id title vendor handle }
+          product { id title vendor handle tags }
         }
       }
     }

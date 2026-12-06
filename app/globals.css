@@ -1973,6 +1973,9 @@ body:has(.page-loading) .site-footer { display: none; }
 .cart-pack-parts img { flex: none; width: 36px; height: 40px; object-fit: cover; object-position: center 18%; }
 .cart-pack-selection { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .cart-pack-selection > bdi { font-weight: 600; }
+.cart-pack-selection > .cart-pack-product { flex-basis: 100%; font-weight: 700; }
+.kit-offer-item { display: flex; flex-direction: column; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--line, #e6e6e1); }
+.kit-offer-sheet .quantity-unit-picker { padding: 0; }
 .cart-pack-unit-count, .cart-pack-qty-label { color: var(--muted); font-size: 13px; }
 .cart-pack-unit-count { margin-inline-start: auto; white-space: nowrap; }
 .cart-pack-card .cart-item-actions { justify-content: start; flex-wrap: wrap; gap: 8px; }
@@ -2170,3 +2173,25 @@ html[data-accessibility~="links"] a[href] { text-decoration: underline !importan
 .foot-newsletter-privacy { justify-self: start; color: #cccac2; text-decoration: underline; font-size: 13px; }
 .foot-newsletter-feedback { margin: 0; color: #fff; font-size: 14px; }
 .foot-newsletter-feedback[role="alert"] { color: #ffc7b8; }
+
+/* Cart rewards: discounts and gifts by cart total */
+.cart-rewards { gap: 10px; }
+.cart-rewards-track { position: relative; height: 6px; margin: 12px 13px 14px; background: #dcdcd7; }
+.cart-rewards-fill { position: absolute; inset-block: 0; inset-inline-start: 0; background: #111; transition: width .3s ease; }
+.cart-rewards-stop { position: absolute; top: 50%; display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid #dcdcd7; border-radius: 50%; background: #fff; color: #77776f; transform: translate(50%, -50%); }
+.cart-rewards-stop svg { width: 14px; height: 14px; stroke: currentColor; }
+.cart-rewards-stop[data-reached] { border-color: #111; background: var(--yellow); color: #111; }
+.cart-rewards[data-complete] .cart-shipping-label { color: #1d6b34; }
+.cart-rewards-earned { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.cart-rewards-earned li { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; background: var(--yellow); font-size: 12px; font-weight: 700; }
+.cart-gift .line-ph { position: relative; }
+.cart-gift-badge { position: absolute; top: 4px; inset-inline-start: 4px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--yellow); }
+.cart-gift:not([data-claimed]) { margin-block: 10px; padding: 12px; border: 1px dashed #dfb633; background: #fffbea; }
+.cart-gift .cart-item-price { font-weight: 800; }
+.cart-gift-picker { margin-top: 8px; }
+@media (max-width: 767px) {
+  .cart .cart-rewards-track { height: 4px; margin-block: 10px 12px; }
+  .cart .cart-rewards-fill { background: #dfb633; }
+  .cart .cart-rewards-stop { width: 22px; height: 22px; }
+  .cart .cart-rewards-stop svg { width: 12px; height: 12px; }
+}

@@ -5,7 +5,7 @@ import { heroDeals } from "./hero-deals";
 import { storefrontOffers, type OfferSettings } from "./storefront-offers";
 import { featuredUnder100, productsUnder100 } from "./under-100";
 
-export type HomeKit = Pick<AdminBundle, "id" | "name" | "items" | "total" | "bundleProductId"> & { cartProductId?: string };
+export type HomeKit = Pick<AdminBundle, "id" | "name" | "items" | "total" | "bundleProductId"> & { cartProductId?: string; kit?: true };
 export type BudgetPick = { productId: string; choiceId?: string };
 
 export const winterBannerProductId = "ahim-16d0c6eb9436254a-15407763554491";
@@ -25,7 +25,7 @@ export function latestArrivals(products: Product[]) {
 export function homeSections({ products, categories, product }: CatalogView, offerSettings: OfferSettings | undefined, bundles: HomeKit[]) {
   const pictured = products.filter((item) => item.imgs?.[0]);
   const winter = categories.find((category) => category.id === "winter");
-  const kits: HomeKit[] = [...bundles, ...KITS];
+  const kits: HomeKit[] = bundles.length ? bundles : KITS;
   return {
     deals: heroDeals(storefrontOffers(products, product, offerSettings)),
     best: (pictured.length ? pictured : products).slice(0, 8),

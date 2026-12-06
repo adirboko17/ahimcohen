@@ -31,6 +31,8 @@ export function heroIsPublished(hero: AdminHero, activeHero: string) {
 }
 
 export type AdminBundle = { id: string; name: string; items: [string, number][]; active: boolean; total?: number; bundleProductId?: string; code?: string; sourceVariantIds?: string[]; bestValue?: boolean; showInQuantityOffers?: boolean; mixedUnits?: boolean };
+export type KitOffer = { shopifyId: string; variantId: string; price: number; revision: string };
+export type AdminKit = { id: string; name: string; items: [string, number][]; total: number; active: boolean; offer?: KitOffer };
 export type PublishedBundle = { id: string; name: string; quantity: number; total: number; productId?: string; cartProductId?: string; bestValue?: boolean; quantityOffer?: true; mixedUnits?: boolean };
 
 export function bundleTierName(quantity: number) {
@@ -141,12 +143,14 @@ export type AdminStore = {
   supplierDefaultBrands?: Record<string, string>;
   sets: import("../product-sets").ProductSet[];
   bundles: AdminBundle[];
+  kits: AdminKit[];
   offers: AdminOffer[];
   hiddenQuantityOffers: string[];
   labels: AdminLabel[];
   priceOffers?: PriceOffer[];
   automaticDiscountProductIds?: string[];
   saleCampaigns?: SaleCampaign[];
+  cartRewards?: import("../cart-rewards").CartRewards;
   reviews: AdminReview[];
   links: AdminRedirect[];
   sales: AdminSale[];

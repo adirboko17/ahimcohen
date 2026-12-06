@@ -34,15 +34,17 @@ function cartEditOptions(product: Product, line: CartLine, savedVariant?: string
   return { label: otherColor && otherSize ? "שינוי צבע ומידה" : otherColor ? "שינוי צבע" : "שינוי מידה", color: otherColor, size: otherSize };
 }
 
-function CartPackParts({ units, source }: { units: PackUnit[]; source?: Product }) {
-  return <ul className="cart-pack-parts" aria-label="תכולת כל מארז">
+function CartPackParts({ units, sources, kit = false }: { units: PackUnit[]; sources: Product[]; kit?: boolean }) {
+  return <ul className="cart-pack-parts" aria-label={kit ? "תכולת כל ערכה" : "תכולת כל מארז"}>
     {units.map(({ variantId, quantity }) => {
+      const source = sources.find(item => item.choices?.some(v => v.id === variantId));
       const choice = source?.choices?.find(v => v.id === variantId);
-      const photo = choice?.image;
+      const photo = choice?.image ?? (kit ? source?.imgs?.[0] : undefined);
       const size = choice && sizeLabel(choice.size);
       return <li key={variantId}>
         {photo && <ProductImage src={photo} sizes="36px" maxWidth={120} alt="" />}
         <div className="cart-pack-selection">
+          {kit && source && <strong className="cart-pack-product">{source.name}</strong>}
           {choice ? choice.optionsLabel || <>
             {choice.color && <bdi>{colorLabel(choice.color)}</bdi>}
             <span>{size && size !== "מידה אחת" ? <>מידה <bdi>{size}</bdi></> : "מידה אחת"}</span>
@@ -109,7 +111,9 @@ export function CartItem({ line, product, disabled = false, unitNumber }: { line
   const selected = sizes.find((option) => option.label === size);
   const preview = editing ? { color, size: selected?.value ?? "", variantId: undefined } : line;
   const img = cartProductImage(product, preview);
-  const source = line.packUnits && product.bundleSourceId ? catalog.product(product.bundleSourceId) : undefined;
+  const kit = !!product.kitItems;
+  const sourceIds = !line.packUnits ? [] : product.kitItems ? product.kitItems.map(([id]) => id) : product.bundleSourceId ? [product.bundleSourceId] : [];
+  const sources = sourceIds.flatMap(id => catalog.product(id) ?? []);
   const pack = line.packUnits?.length ? line.packUnits : undefined;
   const edit = () => {
     setEditVariant(savedVariant);
@@ -126,12 +130,12 @@ export function CartItem({ line, product, disabled = false, unitNumber }: { line
       <div className="cart-item-copy">
         <div className="cart-item-heading">
           {set ? <div className="cart-set-title"><b>סט מוצרים</b><small>{set.productIds.length} פריטים בסט</small></div>
-            : pack ? <div className="cart-pack-title"><b>{product.name}</b><small>{pack.reduce((sum, unit) => sum + unit.quantity, 0)} יחידות בכל מארז</small></div>
+            : pack ? <div className="cart-pack-title"><b>{product.name}</b><small>{pack.reduce((sum, unit) => sum + unit.quantity, 0)} {kit ? "פריטים בכל ערכה" : "יחידות בכל מארז"}</small></div>
             : <span>{unitNumber ? `יחידה ${unitNumber}` : product.name}</span>}
           {!unitNumber && <strong aria-live="polite">{cartQuote.error ? "המחיר לא זמין" : <>{regular > total && <s className="muted cart-item-was">{fmt(regular)}</s>}<span className="cart-item-price">{fmt(total)}</span>{cartQuote.pending && <small className="price-estimate-label">משוער</small>}</>}</strong>}
         </div>
         {set ? <CartSetParts product={product} variantId={editing ? editVariant : savedVariant} editing={editing} disabled={disabled} onVariant={setEditVariant} />
-          : pack ? <CartPackParts units={pack} source={source} />
+          : pack ? <CartPackParts units={pack} sources={sources} kit={kit} />
           : <span className="muted cart-item-meta">{[colorLabel(line.color), sizeLabel(line.size) || "מידה אחת"].filter(Boolean).join(" · ")}</span>}
         {!editing && editOptions && <button type="button" className="cart-edit-link" disabled={disabled} onClick={edit}>{editOptions.label}</button>}
         {editing && (
@@ -166,14 +170,14 @@ export function CartItem({ line, product, disabled = false, unitNumber }: { line
           </div>
         )}
         <div className="cart-item-actions">
-          {pack && <span className="cart-pack-qty-label">כמות מארזים</span>}
+          {pack && <span className="cart-pack-qty-label">{kit ? "כמות ערכות" : "כמות מארזים"}</span>}
           {!unitNumber && <div className="qty-sm">
             <button disabled={disabled} onClick={() => setQtyLine(line.key, 1)} aria-label={set ? "הוספת סט" : pack ? "הוספת מארז" : "הוספה"}>+</button>
             <span className="cart-qty-value">{line.qty}</span>
             <button disabled={disabled} onClick={() => setQtyLine(line.key, -1)} aria-label={set ? "הפחתת סט" : pack ? "הפחתת מארז" : "הפחתה"}>−</button>
           </div>}
           {unitNumber && <button className="cart-edit-link" disabled={disabled} onClick={() => setQtyLine(line.key, 1)}>הוספת יחידה זהה</button>}
-          <button className="cart-edit-link" disabled={disabled} onClick={() => setQtyLine(line.key, unitNumber ? -1 : -9999)}>{set ? "הסרת הסט" : pack ? "הסרת המארז" : unitNumber ? "הסרת יחידה" : "הסרה"}</button>
+          <button className="cart-edit-link" disabled={disabled} onClick={() => setQtyLine(line.key, unitNumber ? -1 : -9999)}>{set ? "הסרת הסט" : kit && pack ? "הסרת הערכה" : pack ? "הסרת המארז" : unitNumber ? "הסרת יחידה" : "הסרה"}</button>
         </div>
       </div>
     </div>

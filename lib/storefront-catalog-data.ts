@@ -8,6 +8,7 @@ import { readAdminStore } from "@/lib/admin/storage";
 import { selectSeed, type CatalogSelector } from "@/lib/catalog-seeds";
 import { brandDirectory, makeView } from "@/lib/catalog-view";
 import { packCatalog, type CatalogWire } from "@/lib/catalog-wire";
+import { kitCartProducts } from "@/lib/kits";
 import { setCartProducts } from "@/lib/product-sets";
 import { loadStorefrontCatalog } from "@/lib/shopify/storefront-catalog";
 import { markStorefrontPromotions, storefrontOfferSettings } from "@/lib/storefront-offers";
@@ -17,7 +18,8 @@ export const loadStorefront = cache(async () => {
   const [catalog, admin] = await Promise.all([loadStorefrontCatalog(), readAdminStore()]);
   const bundleProducts = await managedBundleProducts(catalog.products, admin.bundles, visibleQuantityOffers(admin));
   const products = markStorefrontPromotions(
-    [...applyAdminProducts(catalog.products, admin), ...bundleProducts, ...setCartProducts(catalog.products, admin.sets)],
+    [...applyAdminProducts(catalog.products, admin), ...bundleProducts, ...setCartProducts(catalog.products, admin.sets),
+      ...kitCartProducts(catalog.products, admin.kits)],
     storefrontOfferSettings(admin),
   );
   const directory = brandDirectory(products);

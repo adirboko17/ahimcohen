@@ -12,7 +12,10 @@ import { Under100Section } from "./Under100";
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { FREE_SHIPPING, phOf } from "@/lib/catalog";
+import { FREE_SHIPPING, phOf, type Product } from "@/lib/catalog";
+import { changeQuantityUnitColor, quantitySelection, type QuantityUnit } from "@/lib/quantity-selection";
+import type { PackUnit } from "@/lib/types";
+import { QuantityUnitPicker } from "./QuantityUnitPicker";
 import { BrandGrid } from "./BrandGrid";
 import { useCatalog } from "@/lib/catalog-context";
 import type { AdminHero } from "@/lib/admin/models";
@@ -413,8 +416,8 @@ export function Home({ heroPreview, promotions = [], bundles = [], offerSettings
             const packProduct = k.bundleProductId ? product(k.bundleProductId) : undefined;
             const total = packProduct?.price ?? k.total ?? calculatedTotal;
             return (
-              <div key={k.id} className="kit" data-priced={!!packProduct || k.total !== undefined || undefined}>
-                <div className="kit-thumbs">
+              <div key={k.id} className="kit" data-priced={!k.kit && (!!packProduct || k.total !== undefined) || undefined}>
+                <div className="kit-thumbs" style={k.kit ? { gridTemplateColumns: `repeat(${Math.min(k.items.length, 3)}, minmax(0, 1fr))` } : undefined}>
                   {k.items.map(([pid, q]) => {
                     const p = product(pid);
                     if (!p) return null;
@@ -443,7 +446,7 @@ export function Home({ heroPreview, promotions = [], bundles = [], offerSettings
                       </span>
                       {regular > total && <span className="save-tag y">חיסכון {fmt(regular - total)}</span>}
                     </span>
-                    {packProduct || k.total !== undefined ? <Link className="btn" style={{ height: 50, padding: "0 20px", fontSize: 15 }}
+                    {!k.kit && (packProduct || k.total !== undefined) ? <Link className="btn" style={{ height: 50, padding: "0 20px", fontSize: 15 }}
                       href={packProduct ? `/p/${encodeURIComponent(packProduct.id)}` : `/p/${encodeURIComponent(k.items[0][0])}?bundle=${encodeURIComponent(k.id)}`}>
                       {packProduct ? "למארז" : "בחירת מידות"}
                     </Link> : <button
@@ -546,7 +549,18 @@ export function Home({ heroPreview, promotions = [], bundles = [], offerSettings
         </div>
       </section>
 
-      {selectedKit && (
+      {selectedKit?.kit && selectedKit.cartProductId && (
+        <KitOfferSheet
+          key={selectedKit.id}
+          kit={selectedKit}
+          onClose={() => setKitId(null)}
+          onAdd={(units) => {
+            addMany([[selectedKit.cartProductId!, 0, "", 1, units]], true);
+            setKitId(null);
+          }}
+        />
+      )}
+      {selectedKit && !selectedKit.kit && (
         <KitSheet
           key={selectedKit.id}
           kit={selectedKit}
@@ -564,6 +578,81 @@ export function Home({ heroPreview, promotions = [], bundles = [], offerSettings
         />
       )}
     </main>
+  );
+}
+
+function firstUnit(product: Product): QuantityUnit {
+  const color = Math.max(0, product.colors.indexOf(product.choices?.find((choice) => choice.available)?.color ?? ""));
+  return changeQuantityUnitColor(product, { color, size: null }, color);
+}
+
+function KitOfferSheet({ kit, onClose, onAdd }: { kit: Kit; onClose: () => void; onAdd: (units: PackUnit[]) => void }) {
+  const { product } = useCatalog();
+  const items = kit.items.flatMap(([pid, qty]) => {
+    const p = product(pid);
+    return p ? [{ p, qty }] : [];
+  });
+  const [selections, setSelections] = useState<Record<string, QuantityUnit[]>>(() =>
+    Object.fromEntries(items.map(({ p, qty }) => [p.id, Array.from({ length: qty }, () => firstUnit(p))])));
+  const [showErrors, setShowErrors] = useState(false);
+  const picks = items.map(({ p, qty }) => ({ p, qty, selection: quantitySelection(p, selections[p.id] ?? []) }));
+  const regular = items.reduce((sum, { p, qty }) => sum + p.price * qty, 0);
+  const total = kit.total ?? regular;
+  const count = items.reduce((sum, { qty }) => sum + qty, 0);
+
+  return (
+    <>
+      <div className="backdrop on" onClick={onClose} />
+      <section className="sheet kit-offer-sheet" aria-label={kit.name}>
+        <div className="sheet-h">
+          <span style={{ fontSize: 18, fontWeight: 800 }}>{kit.name}</span>
+          <button className="x" onClick={onClose} aria-label="סגירה">×</button>
+        </div>
+        <div className="sheet-b">
+          {picks.map(({ p, qty, selection }) => (
+            <div key={p.id} className="kit-offer-item">
+              <div className="bundle-row" style={{ paddingInline: 0, gridTemplateColumns: "64px minmax(0,1fr)" }}>
+                <div className="mini-ph" style={{ width: 64, height: 70 }}>
+                  {p.imgs?.[0] ? <ProductImage src={p.imgs[0]} alt="" /> : <span className="k" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#bdbdb7" }}>{phOf(p)}</span>}
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+                  <ProductBrand name={p.brand} inline />
+                  <span style={{ fontSize: 15, fontWeight: 700 }}>{p.name}</span>
+                  <span className="muted" style={{ fontSize: 13 }}>{qty > 1 ? `${qty} יחידות` : "יחידה אחת"}</span>
+                </div>
+              </div>
+              <QuantityUnitPicker product={p} rows={selection.rows} showErrors={showErrors} onChange={(index, unit) => {
+                setSelections((current) => ({ ...current, [p.id]: (current[p.id] ?? []).map((row, rowIndex) => rowIndex === index ? unit : row) }));
+              }} />
+            </div>
+          ))}
+          {showErrors && picks.some(({ selection }) => !selection.complete) && <span className="err">בחרו צבע ומידה זמינים לכל יחידה בערכה</span>}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <span style={{ display: "flex", flexDirection: "column" }}>
+              <span style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                <span style={{ fontSize: 24, fontWeight: 800 }}>{fmt(total)}</span>
+                {regular > total && <s className="was">{fmt(regular)}</s>}
+              </span>
+              {regular > total && <span style={{ fontSize: 13, fontWeight: 700 }}>חיסכון {fmt(regular - total)}</span>}
+            </span>
+            <button
+              className="btn"
+              style={{ flex: 1, maxWidth: 280, height: 56, fontSize: 16 }}
+              onClick={() => {
+                if (picks.some(({ selection }) => !selection.complete)) {
+                  setShowErrors(true);
+                  return;
+                }
+                onAdd(picks.flatMap(({ selection }) => selection.quoteLines.flatMap((line) => line.variantId ? [{ variantId: line.variantId, quantity: line.qty }] : []))
+                  .sort((a, b) => a.variantId.localeCompare(b.variantId)));
+              }}
+            >
+              הוספת הערכה לסל ({count} פריטים)
+            </button>
+          </div>
+        </div>
+      </section>
+    </>
   );
 }
 

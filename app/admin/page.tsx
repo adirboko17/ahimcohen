@@ -14,7 +14,9 @@ import { StorefrontCategoryCreator } from "@/components/StorefrontCategoryCreato
 import { IconBag, IconCheck, IconFilter, IconFwd, IconGrid, IconHome, IconPackages, IconPencil, IconPlus, IconUpload, IconUser } from "@/components/icons";
 import { isAdmin } from "@/lib/admin/access";
 import { ReviewRatingInput, ReviewStars } from "@/components/ReviewStars";
-import { bundleGroupSnapshot, heroImageTarget, heroIsPublished, reviewAwaitsApproval, type AdminBundle, type AdminHero, type AdminLabel, type AdminRedirect, type AdminReview, type AdminSale, type AdminStore, type HeroDevice } from "@/lib/admin/models";
+import { kitRegularTotal, kitRevision } from "@/lib/kits";
+import { AdminKitEditor } from "@/components/AdminKitEditor";
+import { bundleGroupSnapshot, heroImageTarget, heroIsPublished, reviewAwaitsApproval, type AdminBundle, type AdminHero, type AdminKit, type AdminLabel, type AdminRedirect, type AdminReview, type AdminSale, type AdminStore, type HeroDevice } from "@/lib/admin/models";
 import { readAdminStore } from "@/lib/admin/storage";
 import { readCategoryProductCounts } from "@/lib/admin/category-product-counts";
 import { readReviews } from "@/lib/admin/reviews";
@@ -31,6 +33,8 @@ import { NewProductForm } from "./NewProductForm";
 import { ExistingProductEditor } from "./ExistingProductEditor";
 import { FaceReviewPanel } from "./FaceReviewPanel";
 import { Promotions } from "./Promotions";
+import { CartRewardsEditor } from "./CartRewardsEditor";
+import { emptyCartRewards } from "@/lib/cart-rewards";
 import "./new-product.css";
 import { BRANDS, uniqueBrandNames } from "@/lib/brands";
 import { adminEmail, emailEnabled } from "@/lib/email/resend";
@@ -43,6 +47,7 @@ export const metadata: Metadata = { title: "ניהול החנות", robots: { in
 const tabs = {
   sets: { title: "השלימו את הסט", create: "", edit: "", description: "בחרו מוצר כדי לראות את הסט שמוצג בעמוד שלו.", Icon: IconPackages },
   bundles: { title: "באנדלים למוצרים", create: "באנדל חדש", edit: "עריכת באנדל", description: "נהלו את החבילות שמוצעות ללקוחות בדפי המוצרים.", Icon: IconPackages },
+  kits: { title: "ערכות לדף הבית", create: "ערכה חדשה", edit: "עריכת ערכה", description: "חבילות של כמה מוצרים במחיר אחד משתלם, שמוצגות בדף הבית תחת ״ערכות עבודה״.", Icon: IconPackages },
   sales: { title: "מכירה מהירה", create: "קישור מכירה חדש", edit: "עריכת קישור מכירה", description: "נהלו קישורים ישירים לרכישת מוצר בקופת Shopify.", Icon: IconBag },
   labels: { title: "תוויות מבצע", create: "תווית חדשה", edit: "עריכת תווית", description: "נהלו את התוויות שמופיעות לצד שמות המוצרים.", Icon: IconGrid },
   reviews: { title: "ביקורות למוצרים", create: "ביקורת חדשה", edit: "עריכת ביקורת", description: "בחרו מוצר כדי לצפות בביקורות שלו, להוסיף ביקורת או לאשר ביקורות מהאתר.", Icon: IconCheck },
@@ -56,22 +61,23 @@ const categoryTool = { title: "קטגוריות החנות", description: "הו�
 const newProductTool = { title: "הוספת מוצר", description: "בחרו קטגוריות ומותג, הוסיפו מידות או צבעים, קבעו מחיר ופרסמו את המוצר באתר.", Icon: IconPlus };
 const editProductTool = { title: "עריכת מוצרים", description: "בחרו מוצר ועדכנו את השם, התיאור, המחירים או המק״ט.", Icon: IconPencil };
 const promotionsTool = { title: "קופונים ומבצעים", description: "צרו קוד קופון, הנחה אוטומטית או מחירי מבצע, וקבעו איך המחיר יוצג בעמודי המוצר.", Icon: IconBag };
+const cartRewardsTool = { title: "מבצעי סל", description: "הנחה לפי גובה הסל ומתנה בקנייה. הלקוח רואה בראש הסל כמה חסר לו להטבה הבאה.", Icon: IconBag };
 const colorTool = { title: "מיפוי צבעים", description: "בחרו משפחת צבע ודוגמית לגוונים שמופיעים תחת ״צבעים נוספים״.", Icon: IconFilter };
 const quotesTool = { title: "בקשות להצעות מחיר", description: "בקשות שהתקבלו מעמוד ההזמנות לעסקים, מהחדשה לישנה.", Icon: IconBag };
 const businessProductsTool = { title: "מוצרים בטופס ההזמנות לעסקים", description: "בחרו אילו מוצרים מהקטלוג יופיעו בשלב בחירת הפריטים בטופס הצעת המחיר.", Icon: IconPackages };
 const newsletterTool = { title: "נרשמים לדיוור", description: "הרשמות מהאתר, מצב ההסכמה ושליחת קופוני ההצטרפות.", Icon: IconUser };
 const navigationTools = {
   "face-reviews": { title: "החלפת פנים", description: "בדיקת תמונות לפי קטגוריה ואישור התמונה שתוצג בחנות.", Icon: IconUser },
-  "new-product": newProductTool, "edit-product": editProductTool, promotions: promotionsTool,
+  "new-product": newProductTool, "edit-product": editProductTool, promotions: promotionsTool, "cart-rewards": cartRewardsTool,
   categories: categoryTool, colors: colorTool, quotes: quotesTool, "business-products": businessProductsTool, newsletter: newsletterTool,
   suppliers: { title: "ספקים וייבוא מוצרים", description: "סריקת קטלוגים וייבוא מוצרים מספקים.", Icon: IconPackages },
-  bundles: tabs.bundles, sets: tabs.sets, labels: tabs.labels, reviews: tabs.reviews, heroes: tabs.heroes,
+  bundles: tabs.bundles, kits: tabs.kits, sets: tabs.sets, labels: tabs.labels, reviews: tabs.reviews, heroes: tabs.heroes,
 };
 type NavigationTool = keyof typeof navigationTools;
 const toolGroups = [
   { label: "מוצרים וקטגוריות", Icon: IconPackages, tools: ["new-product", "edit-product", "categories", "colors", "face-reviews", "suppliers"] },
   { label: "לקוחות ופניות", Icon: IconUser, tools: ["quotes", "business-products", "newsletter", "reviews"] },
-  { label: "תצוגה ומבצעים", Icon: IconGrid, tools: ["promotions", "heroes", "labels", "bundles", "sets"] },
+  { label: "תצוגה ומבצעים", Icon: IconGrid, tools: ["promotions", "cart-rewards", "heroes", "kits", "labels", "bundles", "sets"] },
 ] satisfies { label: string; Icon: ComponentType; tools: NavigationTool[] }[];
 
 const loginErrors: Record<string, string> = {
@@ -106,14 +112,15 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const newProductView = query === "new-product";
   const editProductView = query === "edit-product";
   const promotionsView = query === "promotions";
+  const cartRewardsView = query === "cart-rewards";
   const createPromotion = promotionsView && requestedEditor === "new";
   const editingPromotion = promotionsView && typeof requestedEditor === "string" && requestedEditor !== "new";
-  const overviewView = !tab && !faceReviewView && !editProductView && !promotionsView && !supplierView && !categoryView && !colorView && !quotesView && !businessProductsView && !newsletterView && !newProductView;
+  const overviewView = !tab && !faceReviewView && !editProductView && !promotionsView && !cartRewardsView && !supplierView && !categoryView && !colorView && !quotesView && !businessProductsView && !newsletterView && !newProductView;
   if ((overviewView || supplierView) && adminEmail() && emailEnabled()) {
     after(() => registerCloudWorker().catch(error => console.error("Could not register admin email worker", error)));
   }
   const [store, catalog] = await Promise.all([readAdminStore().then(async (data) => tab === "reviews" || overviewView
-    ? { ...data, reviews: await readReviews(data.reviews) } : data), editProductView || promotionsView || supplierView || categoryView || colorView || quotesView || businessProductsView || newsletterView ? {products: [], categories: []} : loadShopCatalog()]);
+    ? { ...data, reviews: await readReviews(data.reviews) } : data), editProductView || promotionsView || cartRewardsView || supplierView || categoryView || colorView || quotesView || businessProductsView || newsletterView ? {products: [], categories: []} : loadShopCatalog()]);
   const products = new Map(catalog.products.map((item) => [item.id, item]));
   const reviewProductId = tab === "reviews" && typeof requestedProduct === "string" ? requestedProduct : undefined;
   const productReviews = reviewProductId ? store.reviews.filter((item) => item.productId === reviewProductId) : [];
@@ -137,7 +144,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const editing = !!tab && tab !== "heroes" && tab !== "sets" && (create || !!editId);
   const info = supplierView ? { title: "ניהול ספקים וייבוא מוצרים", description: "סריקת קטלוגים, התאמת קטגוריות ותמחור מוצרים", Icon: IconPackages }
     : faceReviewView ? navigationTools["face-reviews"] : categoryView ? categoryTool : colorView ? colorTool : quotesView ? quotesTool : businessProductsView ? businessProductsTool : newsletterView ? newsletterTool
-    : newProductView ? newProductTool : editProductView ? editProductTool : promotionsView ? promotionsTool : tab ? tabs[tab] : overview;
+    : newProductView ? newProductTool : editProductView ? editProductTool : promotionsView ? promotionsTool : cartRewardsView ? cartRewardsTool : tab ? tabs[tab] : overview;
   const Icon = info.Icon;
   const title = createPromotion ? "יצירת מבצע" : editingPromotion ? "עריכת מבצע" : tab === "heroes" ? "באנרים בדף הבית" : manageHref ? "עריכת באנדלים למוצר" : reviewHref ? "ביקורות למוצר"
     : tab && editing ? (create ? tabs[tab].create : tabs[tab].edit) : info.title;
@@ -193,7 +200,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                 : !editing && <Link href={adminUrl(tab, { edit: "new" })} className={`btn admin-section-action ${tab === "bundles" ? "admin-product-create" : "admin-primary"}`}><IconPlus size={16} />{tabs[tab].create}</Link>)}
             </div>
           </header>
-          {(tab || colorView || promotionsView) && !editing && !create && !editId && !editingPromotion && saved === "1" && <p className="admin-feedback admin-list-notice" data-ok="true" role="status">השינויים נשמרו.</p>}
+          {(tab || colorView || promotionsView || cartRewardsView) && !editing && !create && !editId && !editingPromotion && saved === "1" && <p className="admin-feedback admin-list-notice" data-ok="true" role="status">השינויים נשמרו.</p>}
           {supplierView ? <Suspense key={JSON.stringify([params.site, params.view, params.cat, params.item, params.status])}
             fallback={<p className="admin-panel supplier-box" role="status">טוען את נתוני הספק…</p>}>
               <Suppliers params={params} />
@@ -209,6 +216,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             : newsletterView ? <NewsletterSubscribers requestedPage={params.page} />
             : editProductView ? <ExistingProductEditor key={requestedProduct} initialId={requestedProduct} />
             : faceReviewView ? <FaceReviewPanel catalog={catalog} store={store} selected={params.cat} />
+            : cartRewardsView ? <CartRewardsEditor key={JSON.stringify(store.cartRewards ?? null)} rewards={store.cartRewards ?? emptyCartRewards()} />
             : promotionsView ? <Suspense key={JSON.stringify([requestedEditor, params.cursor])} fallback={<p role="status">טוענים מבצעים…</p>}>
               <Promotions create={createPromotion} editId={editingPromotion ? requestedEditor : undefined} cursor={typeof params.cursor === "string" ? params.cursor : undefined} />
             </Suspense>
@@ -281,7 +289,7 @@ function StoreOverview({ store, products }: { store: AdminStore; products: Produ
         {tools.map((tab) => {
           const { title, description, Icon: ToolIcon } = navigationTools[tab];
           let detail: string = description;
-          if (tab === "sets" || tab === "bundles" || tab === "labels" || tab === "reviews" || tab === "heroes") {
+          if (tab === "sets" || tab === "bundles" || tab === "kits" || tab === "labels" || tab === "reviews" || tab === "heroes") {
             const count = store[tab].length;
             detail = tab === "sets" ? count ? `הגדרות אישיות ל־${count} מוצרים` : "בחירה אוטומטית לכל המוצרים" : `${count} ${count === 1 ? "פריט" : "פריטים"}`;
           }
@@ -354,6 +362,7 @@ function HeroImagePreview({ hero, device, label }: { hero: AdminHero; device: He
 
 function ToolList({ tab, store, catalog }: { tab: Exclude<Tab, "heroes" | "sets">; store: AdminStore; catalog: ProductIndex }) {
   if (tab === "bundles") return <BundleList bundles={store.bundles} catalog={catalog} />;
+  if (tab === "kits") return <KitList kits={store.kits} catalog={catalog} />;
   if (tab === "reviews") return <ReviewProductCards reviews={store.reviews} catalog={catalog} />;
   if (tab === "labels") return <LabelList labels={store.labels} catalog={catalog} categories={storefrontCategories(CATS, store.categoryPlacements)} />;
   const product = (id: string) => catalog.get(id)?.name ?? id;
@@ -366,6 +375,25 @@ function ToolList({ tab, store, catalog }: { tab: Exclude<Tab, "heroes" | "sets"
     {rows.length ? <ul className="admin-panel admin-record-list">
       {rows.map((item) => <ListRow key={item.id} tab={tab} item={item} />)}
     </ul> : <p className="admin-panel admin-empty">עוד לא נשמרו פריטים בכלי הזה.</p>}
+  </section>;
+}
+
+function KitList({ kits, catalog }: { kits: AdminKit[]; catalog: ProductIndex }) {
+  return <section className="admin-records" aria-labelledby="admin-kits-title">
+    <h2 id="admin-kits-title">ערכות שמורות <span>{kits.length}</span></h2>
+    {kits.length ? <ul className="admin-panel admin-record-list">
+      {kits.map((kit) => {
+        const missing = kit.items.some(([id]) => !catalog.has(id));
+        const live = kit.active && !missing && kit.offer?.revision === kitRevision(kit);
+        const regular = kitRegularTotal(kit.items, (id) => catalog.get(id));
+        const contents = kit.items.map(([id, quantity]) => `${quantity} × ${catalog.get(id)?.name ?? id}`).join(" · ");
+        return <ListRow key={kit.id} tab="kits" item={{
+          id: kit.id, title: kit.name, active: live,
+          note: `${contents} · ${fmt(kit.total)} במקום ${fmt(regular)}`,
+          status: missing ? "מוצר חסר בקטלוג" : live ? "מוצג בדף הבית" : kit.active ? "ממתין לסנכרון" : "טיוטה",
+        }} />;
+      })}
+    </ul> : <p className="admin-panel admin-empty">עדיין אין ערכות. ערכה שתיצרו תופיע בדף הבית תחת ״ערכות עבודה״.</p>}
   </section>;
 }
 
@@ -549,6 +577,7 @@ function ListRow({ tab, item, editHref, primaryAction }: { tab: Tab; item: ListI
 function ToolEditor({ tab, store, id, productId }: { tab: Exclude<Tab, "heroes" | "sets">; store: AdminStore; id?: string; productId?: string }) {
   switch (tab) {
     case "bundles": return <BundleEditor item={store.bundles.find((item) => item.id === id)} initialProduct={productId} />;
+    case "kits": return <AdminKitEditor item={store.kits.find((item) => item.id === id)} />;
     case "reviews": return <ReviewEditor item={store.reviews.find((item) => item.id === id)} />;
     case "links": return <LinkEditor item={store.links.find((item) => item.id === id)} />;
     case "sales": return <SaleEditor item={store.sales.find((item) => item.id === id)} />;

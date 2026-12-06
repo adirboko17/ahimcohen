@@ -39,6 +39,7 @@ export function seedProducts(all: Product[], ids: Iterable<string>): Product[] {
     wanted.add(id);
     if (product.bundleSourceId) add(product.bundleSourceId);
     for (const part of product.setContents?.productIds ?? []) add(part);
+    for (const [part] of product.kitItems ?? []) add(part);
   };
   for (const id of ids) add(id);
   return all.filter(product => wanted.has(product.id));
@@ -64,7 +65,7 @@ export const catalogSelectors = {
       ...best,
       winterBannerProduct,
       ...winterLinks.map(({ name }) => view.products.find(item => item.cat === winter?.id && item.sub === name && item.imgs?.[0])),
-      ...kits.flatMap(kit => kit.items.map(([id]) => view.product(id))),
+      ...kits.flatMap(kit => [...kit.items.map(([id]) => view.product(id)), kit.cartProductId ? view.product(kit.cartProductId) : undefined]),
       ...latestArrivals(view.products).map(({ product }) => product),
       ...budget.map(({ productId }) => view.product(productId)),
     ];

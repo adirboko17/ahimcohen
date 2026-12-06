@@ -80,6 +80,7 @@ export type Product = {
   choices?: VariantChoice[];
   bundleSourceId?: string;
   setContents?: { productIds: string[]; variants: { id: string; components: string[] }[] };
+  kitItems?: [productId: string, quantity: number][];
   quantityOfferHidden?: boolean;
 };
 

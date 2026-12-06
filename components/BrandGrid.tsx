@@ -11,7 +11,10 @@ export function BrandGrid({ featured = false }: { featured?: boolean }) {
   const [sort, setSort] = useState("featured");
   const allBrands = directory.filter(brand => counts.has(brand.name));
   const search = query.trim().toLocaleLowerCase().replace(/[\s-]+/g, "");
-  const brands = featured ? allBrands.filter(brand => brand.featured || brand.id === "neri") : allBrands.filter(brand =>
+  const showcase = allBrands.filter(brand => brand.featured || brand.id === "neri");
+  // Two full rows of six, including the "all brands" card.
+  const largest = new Set(showcase.slice().sort((a, b) => (counts.get(b.name) ?? 0) - (counts.get(a.name) ?? 0)).slice(0, 11).map(brand => brand.id));
+  const brands = featured ? showcase.filter(brand => largest.has(brand.id)) : allBrands.filter(brand =>
     `${brand.name}${brand.id}`.toLocaleLowerCase().replace(/[\s-]+/g, "").includes(search)
   ).sort((a, b) => sort === "name" ? a.name.localeCompare(b.name, "he") : sort === "products" ? (counts.get(b.name) ?? 0) - (counts.get(a.name) ?? 0) : 0);
   const track = useRef<HTMLDivElement>(null);

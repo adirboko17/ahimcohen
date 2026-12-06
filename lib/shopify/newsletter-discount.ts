@@ -1,7 +1,7 @@
 import "server-only";
 import { adminGraphQL } from "./admin-bundles";
 
-export async function createNewsletterDiscount(code: string, startsAt: string) {
+export async function createNewsletterDiscount(code: string, startsAt: string, combineWithCartDiscounts = false) {
   const title = `דיוור האחים כהן – ${code}`;
   const { discountCodeBasicCreate: result } = await adminGraphQL<{
     discountCodeBasicCreate: { codeDiscountNode: { id: string } | null; userErrors: { code: string }[] };
@@ -17,6 +17,7 @@ export async function createNewsletterDiscount(code: string, startsAt: string) {
       customerGets: { value: { percentage: 0.05 }, items: { all: true } },
       usageLimit: 1,
       appliesOncePerCustomer: true,
+      ...(combineWithCartDiscounts && { combinesWith: { orderDiscounts: true } }),
     },
   });
   if (result.codeDiscountNode) return;

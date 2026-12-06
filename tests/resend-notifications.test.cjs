@@ -41,6 +41,7 @@ test("a failed send reuses the issued Shopify code and Resend request key on sig
     "@/lib/newsletter-consent": { newsletterConsent: "explicit consent" },
     "@/lib/shopify/config": { shopDomain: () => "shop.example" },
     "@/lib/shopify/newsletter-discount": { createNewsletterDiscount: async code => coupons.push(code) },
+    "./storage": { readAdminStore: async () => ({}) },
     "@/lib/email/templates": { welcomeEmail: (code, unsubscribe) => ({ code, unsubscribe }) },
     "@/lib/email/resend": { sendEmail: async (...args) => {
       sends.push(args);

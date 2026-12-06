@@ -33,6 +33,14 @@ export function IconTag({ size = 24 }: { size?: number }) {
     </svg>
   );
 }
+export function IconGift({ size = 24 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13" />
+      <path d="M12 7C10.5 4 7.5 3.5 7 5.5S9.5 7 12 7Zm0 0c1.5-3 4.5-3.5 5-1.5S14.5 7 12 7Z" />
+    </svg>
+  );
+}
 export function IconMenu() {
   return (
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" aria-hidden>

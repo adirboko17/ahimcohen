@@ -14,7 +14,8 @@ const brandsMenu = "/brands";
 
 function BrandsMenu({ onSelect }: { onSelect: () => void }) {
   const { brands, brandCounts } = useCatalog();
-  const visibleBrands = brands.filter(brand => brandCounts.has(brand.name)).slice(0, 30);
+  const listed = brands.filter(brand => brandCounts.has(brand.name));
+  const visibleBrands = [...listed.filter(brand => brand.logo), ...listed.filter(brand => !brand.logo)];
 
   return (
     <section className="mega brands-mega" id="header-brands-menu" aria-label="מותגים">
@@ -31,7 +32,7 @@ function BrandsMenu({ onSelect }: { onSelect: () => void }) {
               className="brands-mega-tile" onClick={onSelect} aria-label={`למוצרי ${brand.name}`}>
               <span className={`brand-logo brand-logo-${brand.id}`}>
                 {brand.logo
-                  ? <img src={brand.logo} alt="" width={120} height={64} loading="lazy" decoding="async" />
+                  ? <img src={brand.logo} alt="" width={120} height={64} decoding="async" />
                   : <bdi>{brand.name}</bdi>}
               </span>
             </Link>

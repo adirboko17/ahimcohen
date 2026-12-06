@@ -13,6 +13,7 @@ import { useCheckoutReturn } from "./use-checkout-return";
 import { useCustomerAuth, type CustomerAuthConfig } from "./use-customer-auth";
 import { lockPageScroll } from "./page-scroll-lock";
 import { cartMath, checkoutUnit } from "./pricing";
+import { eligibleGiftIds, giftLineKey, type PublicCartRewards } from "./cart-rewards";
 import type { AddItem, CartLine } from "./types";
 
 type Sheet = null | "quick";
@@ -50,19 +51,28 @@ type Store = {
   setQtyLine: (key: string, delta: number) => void;
   setLineSelection: (key: string, selection: { color: string; size: string }) => void;
   setUnitSelection: (key: string, selection: { color: string; size: string }) => void;
+  /** Cart discounts and gifts by cart total, as configured in the admin. */
+  cartRewards: PublicCartRewards;
+  /** Adds or replaces the unit claimed for a gift; null removes it. */
+  setGift: (giftId: string, selection: { color: string; size: string } | null) => void;
   flash: (msg: string) => void;
   setExtraLock: (on: boolean) => void;
 };
 
 const Ctx = createContext<Store | null>(null);
 
-export function StoreProvider({ children, customerAuth }: { children: React.ReactNode; customerAuth: CustomerAuthConfig }) {
+const noCartRewards: PublicCartRewards = { unit: "fixed", discounts: [], gifts: [] };
+
+export function StoreProvider({ children, customerAuth, cartRewards = noCartRewards }: {
+  children: React.ReactNode; customerAuth: CustomerAuthConfig; cartRewards?: PublicCartRewards;
+}) {
   const catalog = useCatalog();
   const catalogRef = useRef(catalog);
   catalogRef.current = catalog;
   const [cart, setCart] = useState<CartLine[]>([]);
   const cartQuote = useCartQuote(cart, true);
   const pricedCart = useMemo(() => cart.map(line => {
+    if (line.gift) return line.unitPrice === 0 ? line : { ...line, unitPrice: 0 };
     const product = catalog.product(line.pid);
     if (!product) return line;
     const variant = line.variantId
@@ -238,6 +248,35 @@ export function StoreProvider({ children, customerAuth }: { children: React.Reac
     });
   }, [catalog]);
 
+  const setGift = useCallback((giftId: string, selection: { color: string; size: string } | null) => {
+    const gift = cartRewards.gifts.find(item => item.id === giftId && item.kind === "product");
+    const product = gift?.productId ? catalog.product(gift.productId) : undefined;
+    const instanceId = crypto.randomUUID();
+    setCart((prev) => {
+      const rest = prev.filter(line => line.gift !== giftId);
+      if (!selection) return rest;
+      if (!product) return prev;
+      const size = productSizeOptions(product, selection.color).find(option => option.available && option.label === sizeLabel(selection.size));
+      const variant = size && product.choices?.find(choice => choice.available && choice.color === selection.color && choice.size === size.value);
+      if (!size || !variant) return prev;
+      return [...rest, {
+        key: giftLineKey(giftId), pid: product.id, color: selection.color, size: size.value, qty: 1,
+        instanceId, variantId: variant.id, unitPrice: 0, gift: giftId,
+      }];
+    });
+  }, [cartRewards, catalog]);
+
+  const quote = cartQuote.quote;
+  useEffect(() => {
+    // The quote describes the current cart, so it decides which gifts the cart still earns.
+    if (!quote) return;
+    const eligible = eligibleGiftIds(cartRewards, quote.giftBasis);
+    const rejected = new Set(quote.rejectedGifts);
+    const keep = (line: CartLine) => !line.gift || (eligible.has(line.gift) && !rejected.has(line.gift));
+    setCart((prev) => prev.every(keep) ? prev : prev.filter(keep));
+    if (rejected.size) flash("לא הצלחנו לאשר את המתנה בקופה. נסו לבחור אותה שוב בעוד רגע.");
+  }, [quote, cartRewards, flash]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog:modal")) closeAll();
@@ -279,6 +318,8 @@ export function StoreProvider({ children, customerAuth }: { children: React.Reac
       setQtyLine,
       setLineSelection,
       setUnitSelection,
+      cartRewards,
+      setGift,
       flash,
       setExtraLock,
     }),
@@ -310,6 +351,8 @@ export function StoreProvider({ children, customerAuth }: { children: React.Reac
       setQtyLine,
       setLineSelection,
       setUnitSelection,
+      cartRewards,
+      setGift,
       flash,
     ]
   );

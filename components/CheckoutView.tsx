@@ -6,6 +6,7 @@ import { useCatalog } from "@/lib/catalog-context";
 import { fmt } from "@/lib/pricing";
 import { useStore } from "@/lib/store";
 import { CartContents } from "./CartContents";
+import { CartRewardsBar } from "./CartRewardsBar";
 import { CheckoutButton } from "./CheckoutButton";
 
 export function CheckoutView() {
@@ -44,6 +45,7 @@ export function CheckoutView() {
         </div>
         <aside className="aside-box">
           <span style={{ fontSize: 17, fontWeight: 800 }}>סיכום הזמנה · {math.count === 1 ? "פריט אחד" : math.count + " פריטים"}</span>
+          <CartRewardsBar />
           <CartContents disabled={paying} />
           <div style={{ borderTop: "1px solid #D6D6D1", paddingTop: 14, display: "flex", flexDirection: "column", gap: 8, fontSize: 15 }}>
             <div style={{ display: "flex", justifyContent: "space-between" }}><span>לפני הנחות</span><span>{cartQuote.error ? "-" : fmt(math.regular)}</span></div>

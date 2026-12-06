@@ -1,13 +1,24 @@
 import "server-only";
-import { colorLabel } from "@/lib/catalog";
+import { colorLabel, type VariantChoice } from "@/lib/catalog";
 import { sizeLabel } from "@/lib/sizes";
+import { kitCartProductId, kitComposition, kitRevision } from "@/lib/kits";
 import { quantityOffer } from "@/lib/quantity-offers";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
 import type { CartLineDraft } from "@/lib/shopify/types";
 import type { PackUnit } from "@/lib/types";
-import { activeManagedBundleTiers, bundleCartProductId, quantityOfferMappingKey, quantityOfferTier, visibleQuantityOffers, type AdminBundle } from "./models";
+import { activeManagedBundleTiers, bundleCartProductId, quantityOfferMappingKey, quantityOfferTier, visibleQuantityOffers, type AdminBundle, type AdminKit } from "./models";
 import { bundleRevision, readBundleMappings } from "./bundle-mapping";
 import { readAdminStore } from "./storage";
+
+function variantDescription({ id, color, size, sku, optionsLabel }: VariantChoice) {
+  const shownSize = sizeLabel(size);
+  // Shopify joins line properties with "·", so each value uses commas only.
+  const details = optionsLabel ? optionsLabel.split(/\s*·\s*/) : [
+    color && `צבע ${colorLabel(color)}`,
+    shownSize && (shownSize === "מידה אחת" ? shownSize : `מידה ${shownSize}`),
+  ];
+  return [...details, sku && `מק״ט ${sku}`].filter(Boolean).join(", ") || id;
+}
 
 export async function quantityOfferCartResolver() {
   const [catalog, store, mappings] = await Promise.all([loadShopCatalog(), readAdminStore(), readBundleMappings()]);
@@ -22,10 +33,23 @@ export async function quantityOfferCartResolver() {
       packs.set(bundleCartProductId(tier.id), { tier, mappingKey: tier.items[0][0] });
     }
   }
+  const kits = new Map<string, AdminKit>(store.kits.flatMap((kit) =>
+    kit.active && kit.offer?.revision === kitRevision(kit) ? [[kitCartProductId(kit.id), kit] as const] : []));
   const products = new Map(catalog.products.map((product) => [product.id, product]));
   const bySource = new Map(mappings.map((mapping) => [mapping.source_product_id, mapping]));
 
   return (pid: string, merchandiseId: string, quantity: number, units: PackUnit[]): CartLineDraft | undefined => {
+    const kit = kits.get(pid);
+    if (kit) {
+      const parts = kit.offer?.variantId === merchandiseId ? kitComposition(kit.items, (id) => products.get(id), units) : undefined;
+      if (!parts) return;
+      return {
+        merchandiseId, quantity, configurationKey: JSON.stringify(parts.map(({ choice, quantity: count }) => [choice.id, count])),
+        attributes: parts.map(({ product, choice, quantity: count }, index) => ({
+          key: `פריט ${index + 1}`, value: `${count} × ${product.name} – ${variantDescription(choice)}`,
+        })),
+      };
+    }
     const pack = packs.get(pid);
     if (!pack) return;
     const { tier, mappingKey, isQuantityOffer } = pack;
@@ -50,17 +74,7 @@ export async function quantityOfferCartResolver() {
       packVariants.get(composition[0][0]) !== merchandiseId) return;
     return {
       merchandiseId, quantity, configurationKey: JSON.stringify(composition),
-      attributes: composition.map(([id, count], index) => {
-        const { color, size, sku, optionsLabel } = available.get(id)!;
-        const shownSize = sizeLabel(size);
-        // Shopify joins line properties with "·", so each value uses commas only.
-        const details = optionsLabel ? optionsLabel.split(/\s*·\s*/) : [
-          color && `צבע ${colorLabel(color)}`,
-          shownSize && (shownSize === "מידה אחת" ? shownSize : `מידה ${shownSize}`),
-        ];
-        const description = [...details, sku && `מק״ט ${sku}`].filter(Boolean).join(", ") || id;
-        return { key: `הרכב ${index + 1}`, value: `${count} יח׳ – ${description}` };
-      }),
+      attributes: composition.map(([id, count], index) => ({ key: `הרכב ${index + 1}`, value: `${count} יח׳ – ${variantDescription(available.get(id)!)}` })),
     };
   };
 }

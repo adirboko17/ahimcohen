@@ -1,7 +1,7 @@
 import type { CartQuote } from "./cart-quote";
 import type { CartLine } from "./types";
 
-export type QuoteLine = Pick<CartLine, "pid" | "color" | "size" | "qty" | "variantId" | "packUnits">;
+export type QuoteLine = Pick<CartLine, "pid" | "color" | "size" | "qty" | "variantId" | "packUnits" | "gift">;
 type Response = { ok: true; quote: CartQuote } | { ok: false; error: string };
 const TTL = 30_000;
 const cache = new Map<string, { quote: CartQuote; expires: number }>();
@@ -11,6 +11,10 @@ const pending = new Map<string, Promise<Response>>();
 export function quoteSignature(lines: QuoteLine[]) {
   const merged = new Map<string, QuoteLine>();
   for (const line of lines) {
+    if (line.gift) {
+      merged.set(`gift:${line.gift}`, { pid: line.pid, color: "", size: "", variantId: line.variantId, qty: line.qty, gift: line.gift });
+      continue;
+    }
     const direct = /^gid:\/\/shopify\/ProductVariant\/\d+$/.test(line.variantId ?? "");
     const key = line.packUnits ? JSON.stringify([line.pid, line.variantId, line.packUnits])
       : direct ? line.variantId! : JSON.stringify([line.pid, line.color, line.size]);

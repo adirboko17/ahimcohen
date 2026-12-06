@@ -79,6 +79,10 @@ export type ShopifyCartLine = {
   total: ShopifyMoney | null;
   merchandiseId: string | null;
   title: string | null;
+  /** The cart gift tier this line claims. */
+  gift?: string;
+  /** Gift products never count toward a gift threshold. */
+  giftProduct?: boolean;
 };
 
 export type ShopifyCart = {
@@ -88,6 +92,8 @@ export type ShopifyCart = {
   totalQuantity: number;
   subtotal: ShopifyMoney | null;
   total: ShopifyMoney | null;
+  /** Discounts Shopify applies to the whole order rather than to lines. */
+  orderDiscounts?: ShopifyMoney[];
   lines: ShopifyCartLine[];
 };
 
