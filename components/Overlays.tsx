@@ -17,6 +17,7 @@ import { productSizeOptions, sizeLabel } from "@/lib/sizes";
 import { useScrollLock, useStore } from "@/lib/store";
 import { IconBack, IconBag, IconCase, IconCheck, IconFwd, IconGrid, IconLock, IconPin, IconSearch, IconUser } from "./icons";
 import { CartContents } from "./CartContents";
+import { CartRewardSuggestions } from "./CartRewardSuggestions";
 import { CartRewardsBar } from "./CartRewardsBar";
 import { CheckoutButton } from "./CheckoutButton";
 import { useStoreDialog } from "@/lib/use-store-dialog";
@@ -103,6 +104,7 @@ export function Overlays() {
             </div>
           )}
           <CartContents disabled={paying} />
+          {s.cartOpen && count > 0 && <CartRewardSuggestions disabled={paying} />}
         </div>
         {count > 0 && (
           <div className="drawer-foot">

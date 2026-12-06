@@ -12,9 +12,11 @@ const value = (amount?: number) => amount === undefined ? "" : String(amount);
 
 export function CartRewardsEditor({ rewards }: { rewards: CartRewards }) {
   const [unit, setUnit] = useState(rewards.discounts.unit);
-  const [discounts, setDiscounts] = useState<DiscountRow[]>(() => rewards.discounts.tiers.length
-    ? rewards.discounts.tiers.map(tier => ({ id: tier.id, threshold: value(tier.threshold), amount: value(tier.amount) }))
-    : [{ id: "first-discount", threshold: "299", amount: "30" }]);
+  const [discounts, setDiscounts] = useState<DiscountRow[]>(() => {
+    const tiers = [...rewards.discounts.tiers, ...(rewards.discounts.draftTiers ?? [])].sort((a, b) => a.threshold - b.threshold);
+    return tiers.length ? tiers.map(tier => ({ id: tier.id, threshold: value(tier.threshold), amount: value(tier.amount) }))
+      : [{ id: "first-discount", threshold: "299", amount: "30" }];
+  });
   const [gifts, setGifts] = useState<GiftRow[]>(() => rewards.gifts.tiers.length
     ? rewards.gifts.tiers.map(gift => ({ id: gift.id, threshold: value(gift.threshold), kind: gift.kind, productId: gift.productId ?? "", title: gift.title }))
     : [{ id: "first-gift", threshold: "299", kind: "shipping", productId: "", title: "משלוח חינם" }]);
@@ -45,7 +47,8 @@ export function CartRewardsEditor({ rewards }: { rewards: CartRewards }) {
               onChange={event => changeDiscount(row.id, { amount: event.target.value })} />
           </label>
           <span className="cart-rewards-preview">{Number(row.amount) > 0 && Number(row.threshold) > 0
-            ? `${discountLabel(unit, Number(row.amount))} מ־${Number(row.threshold).toLocaleString("he-IL")} ₪` : ""}</span>
+            ? `${discountLabel(unit, Number(row.amount))} מ־${Number(row.threshold).toLocaleString("he-IL")} ₪` : ""}
+            {rewards.discounts.draftTiers?.some(tier => tier.id === row.id) && <small> · ממתינה להפעלה בקופה</small>}</span>
           <button type="button" className="btn btn-line" aria-label="הסרת המדרגה" onClick={() => setDiscounts(rows => rows.filter(item => item.id !== row.id))}><IconTrash /></button>
         </li>)}
       </ol>

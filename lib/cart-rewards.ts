@@ -4,7 +4,7 @@ export type CartGiftTier = {
   productId?: string; shopifyProductId?: string; discountId?: string; signature?: string;
 };
 export type CartRewards = {
-  discounts: { active: boolean; unit: "fixed" | "percent"; combineWithCoupons: boolean; tiers: CartDiscountTier[] };
+  discounts: { active: boolean; unit: "fixed" | "percent"; combineWithCoupons: boolean; tiers: CartDiscountTier[]; draftTiers?: CartDiscountTier[] };
   gifts: { active: boolean; tiers: CartGiftTier[] };
 };
 
@@ -70,12 +70,16 @@ export function rewardMilestones(rewards: PublicCartRewards | undefined, basis: 
   ].sort((a, b) => a.threshold - b.threshold || a.key.localeCompare(b.key));
 }
 
-/** The reward to advertise next, and the rewards already earned with only the best discount tier. */
+/** Advance through configured thresholds, with shipping first at a shared threshold. */
 export function rewardSummary(milestones: RewardMilestone[]) {
-  const next = milestones.filter(item => !item.reached).sort((a, b) => a.remaining - b.remaining || a.threshold - b.threshold)[0];
+  const priority = { shipping: 0, gift: 1, discount: 2 };
+  const upcoming = milestones.filter(item => !item.reached)
+    .sort((a, b) => a.threshold - b.threshold || priority[a.kind] - priority[b.kind]);
+  const next = upcoming[0];
+  const targets = upcoming.filter(item => item.threshold === next.threshold && item.remaining === next.remaining);
   const discount = milestones.filter(item => item.kind === "discount" && item.reached).at(-1);
   const earned = milestones.filter(item => item.reached && (item.kind !== "discount" || item === discount));
-  return { next, earned };
+  return { next, targets, earned };
 }
 
 export function eligibleGiftIds(rewards: PublicCartRewards | undefined, giftBasis: number) {
