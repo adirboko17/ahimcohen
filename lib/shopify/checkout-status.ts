@@ -5,7 +5,7 @@ import { isCheckoutPaid } from "./checkout-payments";
 
 const MAX_AGE = 30 * 24 * 60 * 60 * 1000;
 const TOKEN = /^[A-Za-z0-9_-]{8,256}$/;
-type Receipt = { cartToken: string; shop: string; expires: number };
+type Receipt = { cartToken: string; draft?: true; shop: string; expires: number };
 export type CheckoutStatus = "completed" | "pending" | "unknown" | "expired";
 
 function signingKey() {
@@ -18,9 +18,10 @@ function signingKey() {
 
 export function checkoutReceipt(cartId: string): string | null {
   const key = signingKey();
-  const token = /^gid:\/\/shopify\/Cart\/([^?]+)(?:\?.*)?$/.exec(cartId)?.[1];
+  const draft = /^gid:\/\/shopify\/DraftOrder\/(\d+)$/.exec(cartId);
+  const token = draft?.[1] ?? /^gid:\/\/shopify\/Cart\/([^?]+)(?:\?.*)?$/.exec(cartId)?.[1];
   if (!key || !token || !TOKEN.test(token)) return null;
-  const receipt: Receipt = { cartToken: token, shop: shopDomain(), expires: Date.now() + MAX_AGE };
+  const receipt: Receipt = { cartToken: token, ...(draft && { draft: true }), shop: shopDomain(), expires: Date.now() + MAX_AGE };
   const payload = Buffer.from(JSON.stringify(receipt)).toString("base64url");
   return `${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`;
 }
@@ -39,13 +40,20 @@ function readReceipt(value: string): Receipt | null {
   } catch { return null; }
 }
 
-// Only a durable marker written by the authenticated orders/paid webhook can
-// consume the basket. No Admin API token or client-provided success flag is used.
+// Draft invoices have no Storefront cart token. Check their resulting order directly.
 export async function checkoutStatus(value: string): Promise<CheckoutStatus> {
   const receipt = readReceipt(value);
   if (!receipt) return "unknown";
   if (receipt.expires < Date.now()) return "expired";
   try {
+    if (receipt.draft) {
+      const { adminGraphQL } = await import("./admin-bundles");
+      const { draftOrder } = await adminGraphQL<{ draftOrder: { order: { displayFinancialStatus: string; cancelledAt: string | null } | null } | null }>(
+        `query GiftCheckoutStatus($id: ID!) { draftOrder(id: $id) { order { displayFinancialStatus cancelledAt } } }`,
+        { id: `gid://shopify/DraftOrder/${receipt.cartToken}` });
+      if (!draftOrder) return "unknown";
+      return draftOrder.order?.displayFinancialStatus === "PAID" && !draftOrder.order.cancelledAt ? "completed" : "pending";
+    }
     return await isCheckoutPaid(receipt.shop, receipt.cartToken) ? "completed" : "pending";
   } catch { return "unknown"; }
 }

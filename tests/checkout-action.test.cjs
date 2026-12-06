@@ -6,7 +6,7 @@ const ts = require("typescript");
 const compiled = ts.transpileModule(readFileSync(resolve(__dirname, "../app/actions/shopify-checkout.ts"), "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-function harness(fail = false, returnedCart, discountCodes = [], resolveOffer, tiers = []) {
+function harness(fail = false, returnedCart, discountCodes = [], resolveOffer, tiers = [], overrides = {}) {
   const calls = [];
   class ShopifyError extends Error {}
   const dependencies = {
@@ -30,8 +30,9 @@ function harness(fail = false, returnedCart, discountCodes = [], resolveOffer, t
     }, createCart: async (lines, buyerIp, codes) => {
       calls.push({ lines, buyerIp, ...(codes ? { codes } : {}) });
       if (fail) throw new ShopifyError("Shopify unavailable");
-      return { checkoutUrl: "https://store.myshopify.com/cart/c/test", ...returnedCart };
+      return { checkoutUrl: "https://store.myshopify.com/cart/c/test", ...(typeof returnedCart === "function" ? returnedCart(lines) : returnedCart) };
     } },
+    ...overrides,
   };
   const module = { exports: {} };
   new Function("require", "module", "exports", compiled)((name) => dependencies[name], module, module.exports);
@@ -50,6 +51,36 @@ test("checkout rejects empty carts and invalid quantities before creating a Shop
     assert.equal((await checkout(lines)).ok, false);
   }
   assert.equal(calls.length, 0);
+});
+
+test("a product-discounted purchase earns its gift without counting the gift toward either tier", async () => {
+  const hat = { pid: "hat", variantId: "gid://shopify/ProductVariant/111", qty: 3 };
+  const gift = { pid: "shirt", variantId: "gid://shopify/ProductVariant/222", qty: 1, gift: "shirt" };
+  const money = value => ({ amount: String(value), currencyCode: "ILS" });
+  let priced = 0, invoices = 0;
+  const mockCart = drafts => ({ lines: drafts.map(line => line.giftThreshold
+    ? { merchandiseId: line.merchandiseId, gift: "shirt", giftProduct: true, quantity: 1, subtotal: money(29), total: money(26.10) }
+    : { merchandiseId: line.merchandiseId, quantity: line.quantity, subtotal: money(159.9 * line.quantity), total: money(143.91 * line.quantity) }),
+  });
+  const { quote, checkout } = harness(false, mockCart, [], undefined, [{ threshold: 299, amount: 30, code: "SAL-299" }], {
+    "@/lib/admin/cart-rewards": { cartGiftResolver: async () => () => ({ merchandiseId: gift.variantId, quantity: 1, configurationKey: "gift:shirt", giftThreshold: 299 }) },
+    "@/lib/shopify/gift-checkout": {
+      calculateGiftCheckout: async ({ codes }, value) => { priced++; assert.deepEqual(codes, ["SAL-299"]); assert.equal(value.total, 401.73); },
+      createGiftCheckout: async () => { invoices++; return { id: "draft", invoiceUrl: "https://shop.test/invoice" }; },
+    },
+  });
+  const below = await quote([{ ...hat, qty: 2 }, gift]);
+  assert.deepEqual(below.quote.rejectedGifts, ["shirt"]);
+  assert.equal(below.quote.total, 287.82);
+  assert.equal(priced, 0);
+  const qualified = await quote([hat, gift]);
+  assert.equal(qualified.quote.giftBasis, 431.73);
+  assert.equal(qualified.quote.lines["gift:shirt"].total, 0);
+  assert.equal(invoices, 0);
+  assert.equal((await checkout([hat, gift], 380)).ok, false);
+  assert.equal(invoices, 0);
+  assert.equal((await checkout([hat, gift], 401.73)).checkoutUrl, "https://shop.test/invoice");
+  assert.equal(invoices, 1);
 });
 test("Shopify failure is returned as a recoverable error", async () => {
   const { checkout } = harness(true);

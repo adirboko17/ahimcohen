@@ -106,6 +106,8 @@ export type CartLineDraft = {
   merchandiseId: string;
   quantity: number;
   configurationKey?: string;
+  /** Set only by the server-side resolver for an active product gift. */
+  giftThreshold?: number;
   attributes?: { key: string; value: string }[];
 };
 

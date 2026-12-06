@@ -300,7 +300,7 @@ export async function cartGiftResolver() {
     const variant = byId.get(line.pid)?.choices?.find(choice => choice.id === line.variantId && choice.available);
     if (!variant) return null;
     return {
-      merchandiseId: variant.id, quantity: 1, configurationKey: `gift:${gift.id}`,
+      merchandiseId: variant.id, quantity: 1, configurationKey: `gift:${gift.id}`, giftThreshold: gift.threshold,
       attributes: [
         { key: CART_GIFT_ATTRIBUTE, value: gift.title.slice(0, 80) },
         { key: CART_GIFT_ID_ATTRIBUTE, value: gift.id },
