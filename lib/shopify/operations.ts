@@ -152,6 +152,13 @@ export const CART_CREATE = `mutation CartCreate($input: CartInput) {
   }
 }`;
 
+export const CART_DISCOUNT_CODES_UPDATE = `mutation ApplyCartReward($cartId: ID!, $codes: [String!]!) {
+  cartDiscountCodesUpdate(cartId: $cartId, discountCodes: $codes) {
+    cart { ${CART_FIELDS} }
+    userErrors { field message }
+  }
+}`;
+
 export const CART_LINES_ADD = `mutation CartLinesAdd($cartId: ID!, $lines: [CartLineInput!]!) {
   cartLinesAdd(cartId: $cartId, lines: $lines) {
     cart { ${CART_FIELDS} }

@@ -27,7 +27,7 @@ export function CartRewardsEditor({ rewards }: { rewards: CartRewards }) {
   return <AdminForm section="cart-rewards" endpoint="/admin/cart-rewards" returnTo="/admin?tab=cart-rewards" submitLabel="שמירה ופרסום ב־Shopify">
     <fieldset className="admin-panel cart-rewards-program">
       <legend>הנחה לפי גובה הסל</legend>
-      <p className="admin-hint">ככל שהסל גדל, ההנחה גדלה. הלקוח מקבל רק את המדרגה הגבוהה ביותר שהגיע אליה.</p>
+      <p className="admin-hint">הזינו את ההנחה הכוללת לכל מדרגה. האתר מוסיף לסל את הקופון של המדרגה הגבוהה ביותר שהלקוח הגיע אליה, גם במעבר לתשלום.</p>
       <label className="admin-check"><span>המבצע פעיל באתר ובקופה</span><input type="checkbox" name="discountsActive" defaultChecked={rewards.discounts.active} /></label>
       <label className="field">סוג ההנחה
         <select name="discountUnit" value={unit} onChange={event => setUnit(event.target.value === "percent" ? "percent" : "fixed")}>
@@ -54,8 +54,8 @@ export function CartRewardsEditor({ rewards }: { rewards: CartRewards }) {
       </ol>
       {discounts.length < MAX_REWARD_TIERS && <button type="button" className="btn btn-line cart-rewards-add"
         onClick={() => setDiscounts(rows => [...rows, { id: crypto.randomUUID(), threshold: "", amount: "" }])}><IconPlus size={16} />הוספת מדרגת הנחה</button>}
-      <label className="admin-check"><span>משתלב עם קופונים</span><input type="checkbox" name="combineWithCoupons" defaultChecked={rewards.discounts.combineWithCoupons} /></label>
-      <p className="admin-hint">כשהאפשרות כבויה ולקוח מזין קופון, Shopify לא מחברת בין הקופון להנחת הסל ומשאירה ללקוח את ההנחה המשתלמת מביניהן. מחירי מבצע אוטומטיים על מוצרים תמיד משתלבים, וגובה הסל נמדד אחריהם.</p>
+      <label className="admin-check"><span>משתלב עם קופוני מוצר מהאתר</span><input type="checkbox" name="combineWithCoupons" defaultChecked={rewards.discounts.combineWithCoupons} /></label>
+      <p className="admin-hint">גובה הסל נמדד אחרי הנחות המוצרים. אפשר לשלב קופון מוצר שהוגדר לשילוב. מבין הנחות על ההזמנה כולה, הקופה בוחרת את ההנחה המשתלמת.</p>
     </fieldset>
 
     <fieldset className="admin-panel cart-rewards-program">
@@ -93,7 +93,7 @@ export function CartRewardsEditor({ rewards }: { rewards: CartRewards }) {
         onClick={() => setGifts(rows => [...rows, { id: crypto.randomUUID(), threshold: "", kind: hasShipping ? "product" : "shipping", productId: "", title: hasShipping ? "" : "משלוח חינם" }])}>
         <IconPlus size={16} />הוספת מדרגת מתנה
       </button>}
-      <p className="admin-hint">בשמירה נוצרות ב־Shopify הנחות אוטומטיות לכל מדרגה. מתנה חדשה מתחילה לפעול בקופה כדקה אחרי השמירה.</p>
+      <p className="admin-hint">מתנות ומשלוח חינם מתפרסמים כהטבות אוטומטיות ב־Shopify. מתנה חדשה מתחילה לפעול בקופה כדקה אחרי השמירה.</p>
     </fieldset>
   </AdminForm>;
 }

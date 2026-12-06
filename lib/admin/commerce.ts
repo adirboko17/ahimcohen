@@ -51,3 +51,8 @@ export async function managedDiscountCodes(drafts: CartLineDraft[]) {
   }
   return [...new Set([...best.values()].map((offer) => offer.code).filter(Boolean))];
 }
+
+export async function activeCartCouponTiers() {
+  const { cartRewards } = await readAdminStore();
+  return cartRewards?.discounts.active ? cartRewards.discounts.tiers.filter(tier => tier.code) : [];
+}

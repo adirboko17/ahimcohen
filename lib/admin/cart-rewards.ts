@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { adminGraphQL } from "@/lib/shopify/admin-bundles";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
 import type { CartLineDraft } from "@/lib/shopify/types";
@@ -90,16 +91,25 @@ export function readCartRewardsForm(form: FormData, products: Product[]): CartRe
   };
 }
 
-async function rewardDiscountIds() {
-  const ids = new Set<string>();
+type ManagedReward = { id: string; discount: { __typename: string; status: string; tags: string[] } };
+
+async function managedRewardDiscounts() {
+  const nodes: ManagedReward[] = [];
   let after: string | null = null;
   for (;;) {
-    type Page = { discountNodes: { nodes: { id: string }[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } };
+    type Page = { discountNodes: { nodes: ManagedReward[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } };
     const { discountNodes }: Page = await adminGraphQL<Page>(`query CartRewardDiscounts($query: String!, $after: String) {
-      discountNodes(first: 50, after: $after, query: $query) { nodes { id } pageInfo { hasNextPage endCursor } }
+      discountNodes(first: 50, after: $after, query: $query) {
+        nodes { id discount { __typename
+          ... on DiscountAutomaticBasic { status tags }
+          ... on DiscountAutomaticBxgy { status tags }
+          ... on DiscountAutomaticFreeShipping { status tags }
+          ... on DiscountCodeBasic { status tags }
+        } } pageInfo { hasNextPage endCursor }
+      }
     }`, { query: `tag:${rewardTag}`, after });
-    for (const node of discountNodes.nodes) ids.add(numericId(node.id));
-    if (!discountNodes.pageInfo.hasNextPage) return ids;
+    nodes.push(...discountNodes.nodes.filter(node => node.discount.tags?.includes(rewardTag) && node.discount.status !== "EXPIRED"));
+    if (!discountNodes.pageInfo.hasNextPage) return nodes;
     if (!discountNodes.pageInfo.endCursor || discountNodes.pageInfo.endCursor === after) throw new Error("Shopify did not return all cart reward discounts");
     after = discountNodes.pageInfo.endCursor;
   }
@@ -131,7 +141,7 @@ async function giftEligibility() {
 }
 
 const mutations = {
-  order: ["discountAutomaticBasicCreate", "automaticBasicDiscount", "DiscountAutomaticBasicInput"],
+  order: ["discountCodeBasicCreate", "basicCodeDiscount", "DiscountCodeBasicInput"],
   gift: ["discountAutomaticBxgyCreate", "automaticBxgyDiscount", "DiscountAutomaticBxgyInput"],
   shipping: ["discountAutomaticFreeShippingCreate", "freeShippingAutomaticDiscount", "DiscountAutomaticFreeShippingInput"],
 } as const;
@@ -140,21 +150,22 @@ async function createDiscount(type: keyof typeof mutations, discount: Record<str
   const [mutation, argument, input] = mutations[type];
   const { result } = await adminGraphQL<{ result: Result & { saved: { id: string } | null } }>(`
     mutation CreateCartReward($discount: ${input}!) {
-      result: ${mutation}(${argument}: $discount) { saved: automaticDiscountNode { id } userErrors { field message } }
+      result: ${mutation}(${argument}: $discount) { saved: ${type === "order" ? "codeDiscountNode" : "automaticDiscountNode"} { id } userErrors { field message } }
     }`, { discount });
   check(result);
   if (!result.saved?.id) throw new Error("Shopify did not confirm the cart reward discount");
   return result.saved.id;
 }
 
-async function deleteDiscount(id: string) {
-  const { result } = await adminGraphQL<{ result: Result & { deleted: string | null } }>(
-    `mutation DeleteCartReward($id: ID!) { result: discountAutomaticDelete(id: $id) { deleted: deletedAutomaticDiscountId userErrors { field message } } }`,
-    { id: `gid://shopify/DiscountAutomaticNode/${id}` });
+async function retireDiscount(node: ManagedReward) {
+  const code = node.discount.__typename === "DiscountCodeBasic";
+  const mutation = code ? "discountCodeDeactivate" : "discountAutomaticDeactivate";
+  const { result } = await adminGraphQL<{ result: Result }>(
+    `mutation RetireCartReward($id: ID!) { result: ${mutation}(id: $id) { userErrors { field message } } }`,
+    { id: node.id });
   check(result);
 }
 
-// Tiers combine with each other, so each one adds only its increase over the tier below.
 const everything: Combination = { productDiscounts: true, orderDiscounts: true, shippingDiscounts: true };
 
 type Desired = { tier: { id: string; discountId?: string; signature?: string }; signature: string; create: () => Promise<string> };
@@ -165,15 +176,17 @@ function desiredDiscounts(rewards: CartRewards, collectionId: string | null): De
     startsAt: new Date(Date.now() + delay).toISOString(),
   });
   const { unit, tiers } = rewards.discounts;
-  const discounts = rewards.discounts.active ? tiers.map((tier, index): Desired => {
-    const step = Math.round((tier.amount - (tiers[index - 1]?.amount ?? 0)) * 100) / 100;
-    const title = index ? `תוספת הנחה בקנייה מעל ${shekels(tier.threshold)} ₪` : `${discountLabel(unit, tier.amount)} בקנייה מעל ${shekels(tier.threshold)} ₪`;
-    const value = unit === "percent" ? { percentage: step / 100 } : { discountAmount: { amount: step.toFixed(2), appliesOnEachItem: false } };
-    return { tier, signature: JSON.stringify(["order", unit, tier.threshold, step, title]), create: () => createDiscount("order", {
-      ...base(title),
-      minimumRequirement: { subtotal: { greaterThanOrEqualToSubtotal: tier.threshold.toFixed(2) } },
-      customerGets: { items: { all: true }, value },
-    }) };
+  const discounts = rewards.discounts.active ? tiers.map((tier): Desired => {
+    const title = `${discountLabel(unit, tier.amount)} בקנייה מ־${shekels(tier.threshold)} ₪`;
+    const value = unit === "percent" ? { percentage: tier.amount / 100 } : { discountAmount: { amount: tier.amount.toFixed(2), appliesOnEachItem: false } };
+    return { tier, signature: JSON.stringify(["cart-code", unit, tier.threshold, tier.amount]), create: () => {
+      tier.code = `SAL-${tier.threshold}-${randomUUID().slice(0, 8).toUpperCase()}`;
+      return createDiscount("order", {
+        ...base(title), code: tier.code, combinesWith: { ...everything, orderDiscounts: false },
+        minimumRequirement: { subtotal: { greaterThanOrEqualToSubtotal: tier.threshold.toFixed(2) } },
+        customerGets: { items: { all: true }, value },
+      });
+    } };
   }) : [];
   const gifts = rewards.gifts.active ? rewards.gifts.tiers.map((gift): Desired => {
     if (gift.kind === "shipping") {
@@ -243,27 +256,34 @@ export async function readCartRewards() {
 export async function saveCartRewards(form: FormData) {
   const { products } = await loadShopCatalog(true);
   const next = readCartRewardsForm(form, products);
-  const previous = await readCartRewards();
-  const giftProducts = next.gifts.active ? next.gifts.tiers.flatMap(gift => gift.shopifyProductId ? [gift.shopifyProductId] : []) : [];
-  await syncTaggedProducts(CART_GIFT_PRODUCT_TAG, [...new Set(giftProducts)]);
-  const collectionId = giftProducts.length ? await giftEligibility() : null;
-
-  const existing = await rewardDiscountIds();
-  const savedTiers = new Map([...previous.discounts.tiers, ...previous.gifts.tiers].map(tier => [tier.id, tier]));
-  const kept = new Set<string>();
-  for (const desired of desiredDiscounts(next, collectionId)) {
-    const saved = savedTiers.get(desired.tier.id);
-    const reuse = saved?.discountId && saved.signature === desired.signature && existing.has(numericId(saved.discountId));
-    desired.tier.discountId = reuse ? saved.discountId : await desired.create();
-    desired.tier.signature = desired.signature;
-    kept.add(numericId(desired.tier.discountId!));
-  }
-  for (const id of existing) if (!kept.has(id)) await deleteDiscount(id);
-
-  await changeAdminStore(store => {
+  await changeAdminStore(async store => {
+    const previous = store.cartRewards ?? emptyCartRewards();
+    const giftProducts = next.gifts.active ? next.gifts.tiers.flatMap(gift => gift.shopifyProductId ? [gift.shopifyProductId] : []) : [];
+    await syncTaggedProducts(CART_GIFT_PRODUCT_TAG, [...new Set(giftProducts)]);
+    const collectionId = giftProducts.length ? await giftEligibility() : null;
+    const existing = new Set((await managedRewardDiscounts()).map(node => node.id));
+    const savedTiers = new Map([...previous.discounts.tiers, ...previous.gifts.tiers].map(tier => [tier.id, tier]));
+    for (const desired of desiredDiscounts(next, collectionId)) {
+      const saved = savedTiers.get(desired.tier.id);
+      if (saved?.discountId && existing.has(saved.discountId) && saved.signature === desired.signature) {
+        Object.assign(desired.tier, { discountId: saved.discountId }, "code" in saved ? { code: saved.code } : {});
+      } else {
+        desired.tier.discountId = await desired.create();
+      }
+      desired.tier.signature = desired.signature;
+    }
     store.cartRewards = next;
   });
-  await syncCouponCombinations(next.discounts.active && next.discounts.combineWithCoupons);
+  // Publish replacements before retiring previous codes. A retry reconciles any
+  // leftovers using the currently saved tiers, including after a concurrent save.
+  await changeAdminStore(async store => {
+    const current = store.cartRewards!;
+    const kept = new Set([...current.discounts.tiers, ...current.gifts.tiers].map(tier => tier.discountId));
+    for (const node of await managedRewardDiscounts()) {
+      if (!kept.has(node.id)) await retireDiscount(node);
+    }
+    await syncCouponCombinations(current.discounts.active && current.discounts.combineWithCoupons);
+  });
 }
 
 type GiftLine = { gift: string; pid: string; qty: number; color?: string; size?: string; variantId?: string };

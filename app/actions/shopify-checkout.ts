@@ -2,13 +2,13 @@
 
 import { headers } from "next/headers";
 import { PM } from "@/lib/catalog";
-import { createCart } from "@/lib/shopify/cart";
+import { applyCartDiscountCodes, createCart } from "@/lib/shopify/cart";
 import { ShopifyError } from "@/lib/shopify/config";
 import { findVariantForSelection } from "@/lib/shopify/products";
 import type { CartLineDraft } from "@/lib/shopify/types";
 import { cartQuote } from "@/lib/cart-quote";
 import { checkoutReceipt } from "@/lib/shopify/checkout-status";
-import { managedDiscountCodes } from "@/lib/admin/commerce";
+import { activeCartCouponTiers, managedDiscountCodes } from "@/lib/admin/commerce";
 import type { PackUnit } from "@/lib/types";
 
 type CheckoutLine = { pid: string; color: string; size: string; qty: number; variantId?: string; packUnits?: PackUnit[]; gift?: string };
@@ -117,8 +117,18 @@ async function prepareCart(lines: CheckoutLine[], shopperCart: boolean) {
     }
     let merged = mergeDrafts(drafts);
     if (!merged.length) return { ok: false as const, error: "הסל ריק." };
-    const discountCodes = await managedDiscountCodes(merged.filter(draft => !draft.configurationKey?.startsWith("gift:")));
-    const open = () => createCart(merged, buyerIp, discountCodes.length ? discountCodes : undefined, shopperCart ? headerList : undefined);
+    const [discountCodes, couponTiers] = await Promise.all([
+      managedDiscountCodes(merged.filter(draft => !draft.configurationKey?.startsWith("gift:"))),
+      activeCartCouponTiers(),
+    ]);
+    const buyerRequest = shopperCart ? headerList : undefined;
+    const open = async () => {
+      const base = await createCart(merged, buyerIp, discountCodes.length ? discountCodes : undefined, buyerRequest);
+      if (!couponTiers.length) return base;
+      const { subtotal } = cartQuote(base, merged);
+      const tier = couponTiers.findLast(item => subtotal >= item.threshold);
+      return tier?.code ? applyCartDiscountCodes(base, [...discountCodes, tier.code], buyerIp, buyerRequest) : base;
+    };
     let cart = await open();
     // A gift line is only sent to checkout when Shopify makes it free.
     const unpaid = new Set(!merged.some(draft => draft.configurationKey?.startsWith("gift:")) ? []

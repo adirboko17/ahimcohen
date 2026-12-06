@@ -2,7 +2,7 @@ import "server-only";
 import { CART_GIFT_ID_ATTRIBUTE, CART_GIFT_PRODUCT_TAG } from "@/lib/cart-rewards";
 import { storefront } from "./client";
 import { ShopifyError } from "./config";
-import { CART_CREATE, CART_LINES_ADD, CART_LINES_REMOVE, CART_LINES_UPDATE } from "./operations";
+import { CART_CREATE, CART_DISCOUNT_CODES_UPDATE, CART_LINES_ADD, CART_LINES_REMOVE, CART_LINES_UPDATE } from "./operations";
 import type { CartLineDraft, CartLineUpdate, ShopifyCart, ShopifyCartLine, ShopifyMoney } from "./types";
 
 const VARIANT_ID = /^gid:\/\/shopify\/ProductVariant\/\d+$/;
@@ -51,6 +51,13 @@ export async function addCartLines(cartId: string, lines: CartLineDraft[], buyer
     buyerIp,
   );
   return readCart(data.cartLinesAdd);
+}
+
+export async function applyCartDiscountCodes(cart: ShopifyCart, codes: string[], buyerIp?: string, buyerRequest?: Pick<Headers, "get">) {
+  const data = await storefront<{ cartDiscountCodesUpdate: CartPayload }>(
+    CART_DISCOUNT_CODES_UPDATE, { cartId: cart.id, codes }, buyerIp, buyerRequest,
+  );
+  return readCart(data.cartDiscountCodesUpdate);
 }
 
 export async function updateCartLines(cartId: string, lines: CartLineUpdate[], buyerIp?: string) {

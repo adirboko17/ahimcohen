@@ -6,7 +6,7 @@ const ts = require("typescript");
 const compiled = ts.transpileModule(readFileSync(resolve(__dirname, "../app/actions/shopify-checkout.ts"), "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-function harness(fail = false, returnedCart, discountCodes = [], resolveOffer) {
+function harness(fail = false, returnedCart, discountCodes = [], resolveOffer, tiers = []) {
   const calls = [];
   class ShopifyError extends Error {}
   const dependencies = {
@@ -20,10 +20,14 @@ function harness(fail = false, returnedCart, discountCodes = [], resolveOffer) {
     "@/lib/catalog": { PM: {} },
     "@/lib/shopify/config": { ShopifyError },
     "@/lib/shopify/checkout-status": { checkoutReceipt: () => "test-checkout-receipt" },
-    "@/lib/admin/commerce": { managedDiscountCodes: async () => discountCodes },
+    "@/lib/admin/commerce": { managedDiscountCodes: async () => discountCodes, activeCartCouponTiers: async () => tiers },
     "@/lib/admin/quantity-offer-cart": { quantityOfferCartResolver: async () => resolveOffer },
     "@/lib/shopify/products": { findVariantForSelection: () => { throw new Error("Unexpected SKU lookup"); } },
-    "@/lib/shopify/cart": { createCart: async (lines, buyerIp, codes) => {
+    "@/lib/shopify/cart": { applyCartDiscountCodes: async (cart, codes) => {
+      calls.push({ applied: codes });
+      const tier = tiers.find(item => item.code === codes.at(-1));
+      return { ...cart, orderDiscounts: [{ amount: String(tier.amount), currencyCode: "ILS" }] };
+    }, createCart: async (lines, buyerIp, codes) => {
       calls.push({ lines, buyerIp, ...(codes ? { codes } : {}) });
       if (fail) throw new ShopifyError("Shopify unavailable");
       return { checkoutUrl: "https://store.myshopify.com/cart/c/test", ...returnedCart };
@@ -52,6 +56,22 @@ test("Shopify failure is returned as a recoverable error", async () => {
   const result = await checkout([{ pid: "shirt", color: "white", size: "L", qty: 1, variantId: "gid://shopify/ProductVariant/123" }]);
   assert.equal(result.ok, false);
   assert.ok(result.error);
+});
+
+test("quote and checkout attach only the highest earned coupon after Shopify product discounts", async () => {
+  const variantId = "gid://shopify/ProductVariant/123";
+  const tiers = [ [299,30], [499,60], [699,100] ].map(([threshold, amount]) => ({ threshold, amount, code: "SAL-" + threshold }));
+  for (const [subtotal, expected] of [[298.99,0], [299,30], [498.99,30], [499,60], [698.99,60], [699,100]]) {
+    const money = price => ({ amount: String(price), currencyCode: "ILS" });
+    const { quote, checkout, calls } = harness(false, { lines: [{ merchandiseId: variantId, quantity: 1, subtotal: money(800), total: money(subtotal) }] }, ["PACK"], undefined, tiers);
+    const lines = [{ pid: "hat", variantId, color: "", size: "", qty: 1 }];
+    const total = Math.round((subtotal - expected) * 100) / 100;
+    assert.equal((await quote(lines)).quote.total, total);
+    assert.equal((await checkout(lines, total)).ok, true);
+    const attached = calls.filter(call => call.applied).map(call => call.applied);
+    const codes = ["PACK", tiers.find(t => t.amount === expected)?.code];
+    assert.deepEqual(attached, expected ? [codes, codes] : []);
+  }
 });
 
 test("quote and checkout use the same live discounted amount; price changes require another confirmation", async () => {
@@ -110,7 +130,7 @@ test("a mixed bundle keeps its fixed price and sends the validated unit choices 
     { id: "black-l", color: "שחור", size: "L", available: true, optionsLabel: "צבע שחור · מידה L · בד כותנה" },
   ];
   const bundle = { id: "pair", name: "Pair", items: [["shirt", 2]], active: true, total: 70, mixedUnits: true, sourceVariantIds: choices.map(({ id }) => id) };
-  const store = { bundles: [bundle, { ...bundle, id: "triple", items: [["shirt", 3]], mixedUnits: false }], hiddenQuantityOffers: [], offers: [] };
+  const store = { bundles: [bundle, { ...bundle, id: "triple", items: [["shirt", 3]], mixedUnits: false }], hiddenQuantityOffers: [], offers: [], kits: [] };
   const { bundleRevision } = load("admin/bundle-mapping", { "server-only": {}, "@/lib/shopify/config": {}, "./database": {} });
   const variantId = "gid://shopify/ProductVariant/123";
   const mapping = { source_product_id: "shirt", revision: bundleRevision(store.bundles), variants: [
@@ -119,7 +139,7 @@ test("a mixed bundle keeps its fixed price and sends the validated unit choices 
   ] };
   const { quantityOfferCartResolver } = load("admin/quantity-offer-cart", {
     "server-only": {}, "@/lib/catalog": { colorLabel: String }, "@/lib/sizes": load("sizes"),
-    "@/lib/quantity-offers": load("quantity-offers"), "./models": load("admin/models"),
+    "@/lib/quantity-offers": load("quantity-offers"), "@/lib/kits": load("kits"), "./models": load("admin/models"),
     "./bundle-mapping": { bundleRevision, readBundleMappings: async () => [mapping] },
     "./storage": { readAdminStore: async () => store },
     "@/lib/shopify/load-catalog": { loadShopCatalog: async () => ({ products: [{ id: "shirt", choices }] }) },
@@ -130,7 +150,7 @@ test("a mixed bundle keeps its fixed price and sends the validated unit choices 
   assert.equal((await quote([line])).quote.total, 70);
   assert.equal((await checkout([line], 70)).ok, true);
   assert.equal(calls[1].lines[0].quantity, 1);
-  assert.deepEqual(calls[1].lines[0].attributes.map(({ value }) => value), ["1 × צבע שחור · מידה L · בד כותנה", "1 × אפור · S"]);
+  assert.deepEqual(calls[1].lines[0].attributes.map(({ value }) => value), ["1 יח׳ – צבע שחור, מידה L, בד כותנה", "1 יח׳ – צבע אפור, מידה S"]);
   assert.equal((await quote([{ ...line, pid: "bundle-cart-triple" }])).ok, false);
   assert.equal((await quote([{ ...line, packUnits: line.packUnits.slice(0, 1) }])).ok, false);
   choices[0].available = false;

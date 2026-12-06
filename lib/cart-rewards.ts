@@ -1,4 +1,4 @@
-export type CartDiscountTier = { id: string; threshold: number; amount: number; discountId?: string; signature?: string };
+export type CartDiscountTier = { id: string; threshold: number; amount: number; discountId?: string; signature?: string; code?: string };
 export type CartGiftTier = {
   id: string; threshold: number; kind: "shipping" | "product"; title: string;
   productId?: string; shopifyProductId?: string; discountId?: string; signature?: string;
