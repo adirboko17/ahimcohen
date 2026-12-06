@@ -125,7 +125,7 @@ test("one cart progress strip shows both shipping and gifts, including shared th
 
 test("the meter advances and retreats through the published discount tiers", () => {
   const cartRewards = rewards.publicCartRewards({
-    ...rewards.emptyCartRewards(),
+    ...program,
     discounts: { ...program.discounts, tiers: [...program.discounts.tiers, { id: "c", threshold: 699, amount: 100 }] },
   });
   const store = { cart: [{ pid: "hat" }], cartRewards, cartQuote: {} };
@@ -138,11 +138,26 @@ test("the meter advances and retreats through the published discount tiers", () 
     return renderToStaticMarkup(createElement(CartRewardsBar));
   };
   assert.match(at(298.99), /aria-valuemax="299".*?חסרים 0\.01 ₪/);
-  assert.match(at(299), /aria-valuemin="299" aria-valuemax="499" aria-valuenow="299"/);
-  assert.match(at(431.73, 401.73), /חסרים 67\.27 ₪ להטבות: 60 ₪ הנחה/);
-  assert.match(at(499), /aria-valuemin="499" aria-valuemax="699".*?חסרים 200 ₪ להטבות: 100 ₪ הנחה/);
+  assert.match(at(299), /aria-valuemin="299" aria-valuemax="399" aria-valuenow="299"/);
+  const middle = at(431.73, 401.73);
+  assert.match(middle, /class="cart-rewards-target"><strong>60 ₪ הנחה<\/strong>/);
+  assert.match(middle, /חסרים 67\.27 ₪ להטבות: 60 ₪ הנחה/);
+  assert.match(middle, /<h4>כבר זכאים<\/h4>.*aria-label="הטבות שכבר זמינות".*?משלוח חינם/);
+  assert.match(middle, /<details class="cart-rewards-later"><summary>הטבות בהמשך<\/summary>.*?100 ₪ הנחה/);
+  assert.match(at(599), /aria-valuemin="599" aria-valuemax="699".*?חסרים 100 ₪ להטבות: 100 ₪ הנחה/);
   assert.match(at(699), /כל ההטבות זמינות/);
-  assert.match(at(310), /aria-valuemax="499"/);
+  assert.match(at(310), /aria-valuemax="399"/);
+
+  const previousQuote = { subtotal: 431.73, giftBasis: 431.73, total: 401.73 };
+  store.cartQuote = { pending: true, previousQuote };
+  const refreshing = renderToStaticMarkup(createElement(CartRewardsBar));
+  assert.match(refreshing, /aria-busy="true" data-updating="true"/);
+  assert.match(refreshing, /aria-valuemax="499"/);
+  assert.match(refreshing, /כבר זכאים/);
+  store.cartQuote = { pending: false, error: "המחיר לא זמין" };
+  const failed = renderToStaticMarkup(createElement(CartRewardsBar));
+  assert.match(failed, /הזכאות טרם אומתה/);
+  assert.doesNotMatch(failed, /role="progressbar"|כבר זכאים/);
 });
 
 test("the bar advertises the closest reward and keeps only the best discount tier", () => {

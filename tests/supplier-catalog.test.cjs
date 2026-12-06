@@ -147,7 +147,12 @@ test("a product category choice validates the storefront path, and a publish ret
     } },
     "next/cache": { revalidateTag: () => {} }, "@/lib/suppliers/category-approval": {
       createStorefrontCategory: async form => ({ id: "camping", parentId: form.get("parent"), parent: "אביזרים", sub: form.get("label") }),
+      resolveSupplierCategoryPaths: async paths => {
+        records.push(["resolve", paths]);
+        return ["camping"];
+      },
     }, "@/lib/suppliers/brand": supplierBrand,
+    "@/lib/suppliers/product-card": {},
     "@/lib/suppliers/brand-settings": testBrandSettings,
     "@/lib/suppliers/located-catalog": {},
     "@/lib/suppliers/issue-reasons": moduleFor("issue-reasons"),
@@ -184,11 +189,13 @@ test("a product category choice validates the storefront path, and a publish ret
     for (const [name, value] of Object.entries({ action: "publish", domain: site.domain, id: "52", revision: row.revision, brand: "Approved" })) body.set(name, value);
     body.append("collection", "my-category");
     body.append("collection", "my-category");
+    body.append("categoryPath", '["acc","ציוד לקמפינג"]');
     return new Request("https://www.example.com/admin/suppliers", { method: "POST", body });
   };
   assert.match((await (await POST(request())).json()).message, /המוצר פורסם באתר/);
   assert.equal((await POST(request())).status, 200);
-  assert.deepEqual(records, [["save", "52", ["my-category"]], ["save", "52", ["camping", "my-category"]], ["import", ["my-category"], "Approved", 110],
+  assert.deepEqual(records, [["save", "52", ["my-category"]], ["save", "52", ["camping", "my-category"]],
+    ["resolve", ['["acc","ציוד לקמפינג"]']], ["import", ["my-category", "camping"], "Approved", 110],
     ["verifyAndPublish", draftId, true], ["verifyAndPublish", draftId, true]]);
 });
 

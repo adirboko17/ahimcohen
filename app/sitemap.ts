@@ -6,7 +6,7 @@ import { storefrontProductPath, storefrontUrl } from "@/lib/storefront-seo";
 export const dynamic = "force-dynamic";
 
 const publicPages = [
-  "/", "/business", "/brands", "/offers", "/quantity-offers", "/under-100",
+  "/", "/business", "/brands", "/offers", "/quantity-offers", "/under-100", "/product-bundles",
   "/info/contact", "/info/faq", "/info/shipping", "/info/terms", "/info/privacy", "/info/accessibility",
 ];
 

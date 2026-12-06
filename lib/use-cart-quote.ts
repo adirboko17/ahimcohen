@@ -9,6 +9,7 @@ export function useCartQuote(lines: Pick<CartLine, "pid" | "color" | "size" | "q
   const signature = quoteSignature(lines);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ key: string; quote?: CartQuote; error?: string }>();
+  const [lastQuote, setLastQuote] = useState<CartQuote>();
   const key = `${revision}:${signature}`;
   const active = lines.length > 0;
   const retry = useCallback(() => {
@@ -24,14 +25,24 @@ export function useCartQuote(lines: Pick<CartLine, "pid" | "color" | "size" | "q
     return () => window.removeEventListener("pageshow", onPageShow);
   }, [retry]);
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      setResult(undefined);
+      setLastQuote(undefined);
+      return;
+    }
     const cached = cachedCartQuote(signature, shopperCart);
-    if (cached) { setResult({ key, quote: cached }); return; }
+    if (cached) {
+      setResult({ key, quote: cached });
+      setLastQuote(cached);
+      return;
+    }
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
         const response = await requestCartQuote(signature, shopperCart);
-        if (!cancelled) setResult(response.ok ? { key, quote: response.quote } : { key, error: response.error });
+        if (cancelled) return;
+        if (response.ok) setLastQuote(response.quote);
+        setResult(response.ok ? { key, quote: response.quote } : { key, error: response.error });
       } catch {
         if (!cancelled) setResult({ key, error: "לא הצלחנו לעדכן את המחיר. נסו שוב." });
       }
@@ -42,5 +53,7 @@ export function useCartQuote(lines: Pick<CartLine, "pid" | "color" | "size" | "q
   const quote = active ? current?.quote ?? cachedCartQuote(signature, shopperCart) : undefined;
   const error = current?.error;
   const pending = active && !current && !quote;
-  return useMemo(() => ({ quote, pending, error, retry }), [quote, pending, error, retry]);
+  // The previous quote is only for keeping the display stable during an update.
+  const previousQuote = pending ? lastQuote : undefined;
+  return useMemo(() => ({ quote, previousQuote, pending, error, retry }), [quote, previousQuote, pending, error, retry]);
 }

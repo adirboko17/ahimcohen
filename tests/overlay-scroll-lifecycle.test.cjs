@@ -34,6 +34,7 @@ function harness(animated = true) {
     if (name === "react") return hooks;
     if (name === "react/jsx-runtime") return require(name);
     if (name === "next/navigation") return { usePathname: () => "/" };
+    if (name === "./CartRewardSuggestions") return { useCartSuggestionSelection: () => ({ pending: [] }) };
     if (name === "@/lib/store") return { useStore: () => state, useScrollLock: (on) => { locked = on; } };
     if (name === "@/lib/catalog-context") return { useCatalog: () => ({ categories: [], products: [] }) };
     return new Proxy({}, { get: () => () => null });

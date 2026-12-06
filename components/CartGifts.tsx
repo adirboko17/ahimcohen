@@ -88,16 +88,16 @@ function GiftCard({ gift, product, line, disabled }: { gift: Gift; product: Prod
 
 export function CartGifts({ disabled = false }: { disabled?: boolean }) {
   const { cart, cartRewards, cartQuote } = useStore();
-  const quote = cartQuote.quote;
+  const quote = cartQuote.quote ?? cartQuote.previousQuote;
   const eligible = quote ? eligibleGiftIds(cartRewards, quote.giftBasis) : new Set<string>();
   const claimed = new Map(cart.flatMap(line => line.gift ? [[line.gift, line] as const] : []));
   const gifts = cartRewards.gifts.filter(gift => gift.productId && (claimed.has(gift.id) || eligible.has(gift.id)));
   const { product } = useCompleteCatalog(gifts.length > 0);
   if (!gifts.length) return null;
-  return <section className="cart-gifts" aria-label="מתנות בקנייה">
+  return <section className="cart-gifts" aria-label="מתנות בקנייה" aria-busy={cartQuote.pending || undefined}>
     {gifts.map(gift => {
       const item = product(gift.productId!);
-      return item ? <GiftCard key={gift.id} gift={gift} product={item} line={claimed.get(gift.id)} disabled={disabled} /> : null;
+      return item ? <GiftCard key={gift.id} gift={gift} product={item} line={claimed.get(gift.id)} disabled={disabled || cartQuote.pending} /> : null;
     })}
   </section>;
 }

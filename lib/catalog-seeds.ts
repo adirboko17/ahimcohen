@@ -56,6 +56,12 @@ const offerProducts = ({ discounted, bundles }: ReturnType<typeof storefrontOffe
   ...bundles.flatMap(offer => [offer.product, ...offer.options.map(option => option.product)]),
 ];
 
+const bundleProducts = (bundles: HomeKit[], product: CatalogView["product"]) => bundles.flatMap(kit => [
+  ...kit.items.map(([id]) => product(id)),
+  kit.bundleProductId ? product(kit.bundleProductId) : undefined,
+  kit.cartProductId ? product(kit.cartProductId) : undefined,
+]);
+
 export const catalogSelectors = {
   home: (offerSettings: OfferSettings | undefined, bundles: HomeKit[], budget: BudgetPick[]): CatalogSelector => view => {
     const { deals, best, winterBannerProduct, winterLinks, kits } = homeSections(view, offerSettings, bundles);
@@ -65,11 +71,12 @@ export const catalogSelectors = {
       ...best,
       winterBannerProduct,
       ...winterLinks.map(({ name }) => view.products.find(item => item.cat === winter?.id && item.sub === name && item.imgs?.[0])),
-      ...kits.flatMap(kit => [...kit.items.map(([id]) => view.product(id)), kit.cartProductId ? view.product(kit.cartProductId) : undefined]),
+      ...bundleProducts(kits, view.product),
       ...latestArrivals(view.products).map(({ product }) => product),
       ...budget.map(({ productId }) => view.product(productId)),
     ];
   },
+  productBundles: (bundles: HomeKit[]): CatalogSelector => view => bundleProducts(bundles, view.product),
   product: (id: string, setting: ProductSet | undefined, bundles: PublishedBundle[]): CatalogSelector => view => {
     const base = view.product(id);
     if (!base) return [];

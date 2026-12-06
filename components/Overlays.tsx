@@ -17,8 +17,9 @@ import { productSizeOptions, sizeLabel } from "@/lib/sizes";
 import { useScrollLock, useStore } from "@/lib/store";
 import { IconBack, IconBag, IconCase, IconCheck, IconFwd, IconGrid, IconLock, IconPin, IconSearch, IconUser } from "./icons";
 import { CartContents } from "./CartContents";
-import { CartRewardSuggestions } from "./CartRewardSuggestions";
+import { CartPriceUpdate } from "./CartPriceUpdate";
 import { CartRewardsBar } from "./CartRewardsBar";
+import { CartRewardSuggestions, useCartSuggestionSelection } from "./CartRewardSuggestions";
 import { CheckoutButton } from "./CheckoutButton";
 import { useStoreDialog } from "@/lib/use-store-dialog";
 import { AccountLink } from "./AccountLink";
@@ -30,6 +31,8 @@ function OffersMenuLabel() {
 
 export function Overlays() {
   const [paying, setPaying] = useState(false);
+  const suggestionSelection = useCartSuggestionSelection();
+  const choosingSuggestion = suggestionSelection.pending.length > 0;
   const path = usePathname();
   const s = useStore();
   const previousPath = useRef(path);
@@ -74,7 +77,8 @@ export function Overlays() {
   const { categories, products, category, product } = useCatalog();
   const count = s.cart.reduce((a, l) => a + l.qty, 0);
   const math = s.pricing;
-  const priceReady = !!s.cartQuote.quote;
+  const { quote, previousQuote, pending: pricingPending, error: pricingError } = s.cartQuote;
+  const savings = (quote ?? previousQuote)?.savings ?? 0;
   const open = anotherOverlay || drawerPresent || s.searchOpen || searchLeaving;
   const buy = path.startsWith("/p/");
   const tabs = path === "/" || path.startsWith("/c/") || path.startsWith("/business") || path.startsWith("/account");
@@ -94,7 +98,7 @@ export function Overlays() {
         {count > 0 && <CartRewardsBar />}
         <div className="drawer-body">
           {count === 0 && !s.cartRestored && <p className="muted" role="status" style={{ padding: 24, textAlign: "center" }}>טוענים את הסל…</p>}
-          {count === 0 && s.cartRestored && (
+          {count === 0 && s.cartRestored && !choosingSuggestion && (
             <div className="cart-empty">
               <span className="cart-empty-icon"><IconBag size={38} /></span>
               <h3 className="k">הסל עוד מחכה לך.</h3>
@@ -104,25 +108,29 @@ export function Overlays() {
             </div>
           )}
           <CartContents disabled={paying} />
-          {s.cartOpen && count > 0 && <CartRewardSuggestions disabled={paying} />}
+          {s.cartOpen && (count > 0 || choosingSuggestion) && <CartRewardSuggestions disabled={paying} {...suggestionSelection} />}
         </div>
         {count > 0 && (
           <div className="drawer-foot">
-            {priceReady && math.savings > 0 && (
-              <div className="cart-savings-summary">
+            {savings > 0 && (
+              <div className="cart-savings-summary" aria-busy={pricingPending || undefined} data-updating={pricingPending || undefined}>
                 <span><IconCheck /> החיסכון שלכם</span>
-                <span dir="ltr">-{fmt(math.savings)}</span>
+                <span dir="ltr">-{fmt(savings)}</span>
               </div>
             )}
             <div className="cart-total-summary">
-              <span>{s.cartQuote.pending ? "סכום משוער" : "סה״כ"}</span>
-              <span aria-live="polite">{s.cartQuote.error ? "-" : fmt(math.total)}</span>
+              <span>סה״כ</span>
+              <span aria-live="polite" aria-busy={pricingPending || undefined} data-estimated={pricingPending || undefined}>
+                {pricingError ? "-" : fmt(math.total)}
+              </span>
             </div>
-            <span className="cart-shipping-note" role="status">{s.cartQuote.pending ? "מאמתים מחירים ומבצעים…" : "עלות המשלוח מחושבת בתשלום"}</span>
-            <CheckoutButton onPendingChange={setPaying} />
-            <div className="cart-footer-links"><span><IconLock size={14} /> תשלום מאובטח</span><Link href="/checkout" className="cart-edit-link" onClick={s.closeAll}>
-              לסיכום ועריכת ההזמנה
-            </Link></div>
+            <div className="cart-shipping-note cart-price-note">
+              <span>עלות המשלוח מחושבת בתשלום</span>
+              <CartPriceUpdate pending={pricingPending} />
+            </div>
+            {choosingSuggestion && <span className="cart-shipping-note" role="status">בחרו אפשרות למוצרים שממתינים לבחירה או הסירו אותם כדי להמשיך לתשלום.</span>}
+            <CheckoutButton onPendingChange={setPaying} disabled={choosingSuggestion} />
+            <div className="cart-footer-links"><span><IconLock size={14} /> תשלום מאובטח</span></div>
           </div>
         )}
       </aside>

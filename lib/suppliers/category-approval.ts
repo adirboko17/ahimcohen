@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { CATS } from "@/lib/catalog";
 import { storefrontCategories, storefrontCategoryPlacements, storefrontSubcategory, type StorefrontCategoryChoice } from "@/lib/category-placement";
-import { changeAdminStore } from "@/lib/admin/storage";
+import { changeAdminStore, readAdminStore } from "@/lib/admin/storage";
 import { adminGraphQL } from "@/lib/shopify/admin-bundles";
 import { menuPlacements } from "@/lib/shopify/fetch-catalog";
 import { revalidateTag } from "next/cache";
@@ -81,6 +81,31 @@ export async function saveStorefrontCategory(name: string, parentId: string, sel
   });
   revalidateTag("shop-catalog");
   return choice;
+}
+
+export async function resolveSupplierCategoryPaths(fields: FormDataEntryValue[]) {
+  const categories = storefrontCategories(CATS, (await readAdminStore()).categoryPlacements);
+  const paths = [...new Set(fields)].map(field => {
+    let value: unknown;
+    if (typeof field === "string") {
+      try { value = JSON.parse(field); } catch { /* Report an invalid path below. */ }
+    }
+    if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== "string" || typeof value[1] !== "string") {
+      throw new Error("בחירת הקטגוריה אינה תקינה. בחרו שוב מתוך הרשימה.");
+    }
+    const [parentId, sub] = value as [string, string];
+    const category = categories.find(category => category.id === parentId);
+    if (!category || (sub && !category.subs.includes(sub))) {
+      throw new Error("מבנה הקטגוריות השתנה. רעננו את הרשימה ובחרו שוב.");
+    }
+    return { category, sub };
+  });
+  const ids: string[] = [];
+  for (const { category, sub } of paths) {
+    const choice = await saveStorefrontCategory(sub || category.name, sub ? category.id : "");
+    ids.push(choice.id);
+  }
+  return ids;
 }
 
 export function createStorefrontCategory(form: FormData) {
