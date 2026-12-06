@@ -15,6 +15,7 @@ import { managedBundleProducts } from "@/lib/admin/bundle-catalog";
 import { setCartProducts } from "@/lib/product-sets";
 import { readAdminStore } from "@/lib/admin/storage";
 import { visibleQuantityOffers } from "@/lib/admin/models";
+import { markStorefrontPromotions, storefrontOfferSettings } from "@/lib/storefront-offers";
 import { customerAuthConfig } from "@/lib/customer-auth-config";
 import "./globals.css";
 
@@ -62,9 +63,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 async function ShopLayout({ children }: { children: React.ReactNode }) {
   const [catalog, admin] = await Promise.all([loadStorefrontCatalog(), readAdminStore()]);
   const bundleProducts = await managedBundleProducts(catalog.products, admin.bundles, visibleQuantityOffers(admin));
+  const products = [...applyAdminProducts(catalog.products, admin), ...bundleProducts, ...setCartProducts(catalog.products, admin.sets)];
   return (
     <CatalogProvider colorMappings={admin.colorMappings}
-      catalog={packCatalog({ categories: catalog.categories, products: [...applyAdminProducts(catalog.products, admin), ...bundleProducts, ...setCartProducts(catalog.products, admin.sets)] })}>
+      catalog={packCatalog({ categories: catalog.categories, products: markStorefrontPromotions(products, storefrontOfferSettings(admin)) })}>
       <StoreProvider customerAuth={customerAuthConfig()}>
         <StorefrontViews />
         <Shell>{children}</Shell>

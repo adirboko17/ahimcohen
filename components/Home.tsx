@@ -2,6 +2,8 @@
 
 import { ProductImage } from "./ProductImage";
 import { ProductBrand } from "./ProductBrand";
+import { PromotionBadge } from "./PromotionBadge";
+import { OfferOptions } from "./OfferOptions";
 import { HeroDeals } from "./HeroDeals";
 import { HeroPromotions } from "./HeroPromotions";
 import { EmbroideryBanner } from "./EmbroideryBanner";
@@ -10,12 +12,14 @@ import { Under100Section } from "./Under100";
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { FREE_SHIPPING, KITS, phOf, type Product } from "@/lib/catalog";
+import { FREE_SHIPPING, KITS, phOf } from "@/lib/catalog";
 import { BrandGrid } from "./BrandGrid";
 import { useCatalog } from "@/lib/catalog-context";
 import type { AdminBundle, AdminHero } from "@/lib/admin/models";
+import { heroDeals } from "@/lib/hero-deals";
 import { fmt, priceFor } from "@/lib/pricing";
 import { productSizeOptions } from "@/lib/sizes";
+import { offerPercentage, storefrontOffers, type OfferSettings, type ProductPromotion } from "@/lib/storefront-offers";
 import { useScrollLock, useStore } from "@/lib/store";
 import { IconBag, IconCheck, IconLock, IconPhone, IconPin, IconTruck } from "./icons";
 import { ProductTile } from "./ProductTile";
@@ -33,41 +37,46 @@ function BannerScene({ scene }: { scene: string }) {
   );
 }
 
-function quantityOffer(product: Product) {
-  const deal = product.deal;
-  return deal && Number.isInteger(deal[0]) && deal[0] > 1 && deal[1] > 0 && deal[1] < product.price * deal[0] ? deal : null;
-}
-
-function DealCard({ product, duplicate = false }: { product: Product; duplicate?: boolean }) {
-  const bundle = quantityOffer(product);
-  const price = bundle ? bundle[1] : product.price;
-  const previous = bundle ? product.price * bundle[0] : product.was ?? product.price;
-  const saving = previous - price;
-  const percent = previous > 0 ? Math.round((saving / previous) * 100) : 0;
-  const fromPrice = !bundle && product.choices?.some((choice) => choice.price !== product.price);
-  const image = product.imgs?.[0];
+function DealCard({ deal, duplicate = false }: { deal: ProductPromotion; duplicate?: boolean }) {
+  const { product, title, href, price, regular, bundle } = deal;
+  const percent = offerPercentage(deal);
+  const fromPrice = !bundle && !deal.saleVariant && product.choices?.some((choice) => choice.price !== product.price);
+  const image = deal.saleVariant?.image ?? product.imgs?.[0];
   const [failedImage, setFailedImage] = useState<string | null>(null);
 
-  return (
-    <Link href={`/p/${product.id}`} className="deal-card" aria-hidden={duplicate || undefined} tabIndex={duplicate ? -1 : undefined}>
+  const photo = (
       <div className="deal-image">
         {image && failedImage !== image ? (
           <ProductImage src={image} sizes="(max-width: 767px) 42vw, 200px" maxWidth={640} alt="" loading="lazy" decoding="async" onError={() => setFailedImage(image)} />
         ) : (
           <span className="deal-image-fallback"><IconBag size={48} /><span>תמונת המוצר תעלה בקרוב</span></span>
         )}
-        <span className="deal-badge">{bundle ? "מארז במבצע" : percent > 0 ? `${percent}% הנחה` : "במבצע"}</span>
+        <span className="pt-badges"><PromotionBadge kind={product.promotion ?? (bundle ? "quantity" : "sale")}
+          detail={!bundle && percent > 0 ? `${percent}% הנחה` : undefined} /></span>
         <ProductBrand name={product.brand} />
       </div>
+  );
+  if (deal.options?.length) {
+    return <article className="deal-card" aria-hidden={duplicate || undefined}>
+      <Link href={href} className="deal-photo-link" aria-label={title} tabIndex={-1}>{photo}</Link>
       <div className="deal-body">
-        <h3 dir="auto">{product.name}</h3>
-        <span className="deal-price-label">{bundle ? `${bundle[0]} יחידות במחיר כולל` : fromPrice ? "מחיר מבצע החל מ־" : "מחיר מבצע"}</span>
+        <h3 dir="auto">{title}</h3>
+        <OfferOptions options={deal.options} compact duplicate={duplicate} />
+      </div>
+    </article>;
+  }
+  return (
+    <Link href={href} className="deal-card" aria-hidden={duplicate || undefined} tabIndex={duplicate ? -1 : undefined}>
+      {photo}
+      <div className="deal-body">
+        <h3 dir="auto">{title}</h3>
+        <span className="deal-price-label">{fromPrice ? "מחיר מבצע החל מ־" : "מחיר מבצע"}</span>
         <div className="deal-prices">
           <strong><bdi>{fmt(price)}</bdi></strong>
-          {saving > 0 && <span className="deal-before">במקום <s><bdi>{fmt(previous)}</bdi></s></span>}
+          <span className="deal-before">במקום <s><bdi>{fmt(regular)}</bdi></s></span>
         </div>
         <span className="deal-saving">
-          {bundle ? `${fmt(price / bundle[0])} ליחידה בקניית ${bundle[0]} יחידות` : saving > 0 ? `חיסכון של ${fmt(saving)}` : ""}
+          חיסכון של <bdi>{fmt(regular - price)}</bdi>
         </span>
         <span className="deal-cta">לפרטי המוצר <span aria-hidden="true">←</span></span>
       </div>
@@ -107,12 +116,12 @@ function DealsMarquee() {
   </div>;
 }
 
-function DealsCarousel({ products }: { products: Product[] }) {
+function DealsCarousel({ deals }: { deals: ProductPromotion[] }) {
   const track = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState({ start: 0, count: 3 });
   const [reducedMotion, setReducedMotion] = useState(true);
   const playing = !reducedMotion;
-  const looping = products.length > range.count;
+  const looping = deals.length > range.count;
 
   useEffect(() => {
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -125,7 +134,7 @@ function DealsCarousel({ products }: { products: Product[] }) {
   }, []);
 
   useEffect(() => {
-    if (!playing || products.length <= range.count) return;
+    if (!playing || deals.length <= range.count) return;
     const timer = window.setInterval(() => {
       const row = track.current;
       const card = row?.firstElementChild;
@@ -134,7 +143,7 @@ function DealsCarousel({ products }: { products: Product[] }) {
       row.scrollBy({ left: -step, behavior: "smooth" });
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [playing, products.length, range.count]);
+  }, [playing, deals.length, range.count]);
 
   useEffect(() => {
     const row = track.current;
@@ -146,7 +155,7 @@ function DealsCarousel({ products }: { products: Product[] }) {
       const card = row.firstElementChild;
       if (!card || !looping) return;
       const step = card.getBoundingClientRect().width + (parseFloat(getComputedStyle(row).columnGap) || 0);
-      const cycle = step * products.length;
+      const cycle = step * deals.length;
       const position = Math.abs(row.scrollLeft);
       if (cycle > 0 && position >= cycle - 1) {
         row.scrollTo({ left: -Math.max(0, position - cycle), behavior: "instant" });
@@ -159,7 +168,7 @@ function DealsCarousel({ products }: { products: Product[] }) {
       const step = card.getBoundingClientRect().width + gap;
       if (!step) return;
       const count = Math.max(1, Math.round((row.clientWidth + gap) / step));
-      const start = Math.round(Math.abs(row.scrollLeft) / step) % products.length;
+      const start = Math.round(Math.abs(row.scrollLeft) / step) % deals.length;
       setRange((current) => current.start === start && current.count === count ? current : { start, count });
       clearTimeout(settleTimer);
       settleTimer = setTimeout(normalize, 150);
@@ -173,7 +182,7 @@ function DealsCarousel({ products }: { products: Product[] }) {
       clearTimeout(settleTimer);
       row.removeEventListener("scroll", sync);
     };
-  }, [products.length, looping]);
+  }, [deals.length, looping]);
 
   const move = (direction: number) => {
     const row = track.current;
@@ -184,7 +193,7 @@ function DealsCarousel({ products }: { products: Product[] }) {
     const distance = range.count * step;
     // Going backward across the start uses the matching copy first.
     if (direction > 0 && Math.abs(row.scrollLeft) < distance) {
-      row.scrollTo({ left: row.scrollLeft - products.length * step, behavior: "instant" });
+      row.scrollTo({ left: row.scrollLeft - deals.length * step, behavior: "instant" });
     }
     row.scrollBy({ left: direction * distance, behavior: reducedMotion ? "instant" : "smooth" });
   };
@@ -195,11 +204,11 @@ function DealsCarousel({ products }: { products: Product[] }) {
       <div className="wrap">
         <h2 id="deals-title" className="deals-accessible-title">המבצעים שלנו</h2>
         <div id="home-deals" ref={track} className="deal-row" role="region" aria-roledescription="קרוסלה" aria-label="מוצרים במבצע" tabIndex={0}>
-          {products.map((product) => <DealCard key={product.id} product={product} />)}
-          {looping && products.map((product) => <DealCard key={`loop-${product.id}`} product={product} duplicate />)}
+          {deals.map((deal) => <DealCard key={deal.href} deal={deal} />)}
+          {looping && deals.map((deal) => <DealCard key={`loop-${deal.href}`} deal={deal} duplicate />)}
         </div>
         <div className="deals-navigation">
-          <span aria-live={playing ? "off" : "polite"} aria-atomic="true">מבצע {range.start + 1} מתוך {products.length}</span>
+          <span aria-live={playing ? "off" : "polite"} aria-atomic="true">מבצע {range.start + 1} מתוך {deals.length}</span>
           <div className="deals-buttons">
             <button type="button" aria-label="המבצעים הקודמים" aria-controls="home-deals" disabled={!looping} onClick={() => move(1)}>→</button>
             <button type="button" className="deals-next" aria-label="מבצעים נוספים" aria-controls="home-deals" disabled={!looping} onClick={() => move(-1)}>מבצעים נוספים <span aria-hidden="true">←</span></button>
@@ -212,17 +221,18 @@ function DealsCarousel({ products }: { products: Product[] }) {
 
 type Kit = Pick<AdminBundle, "id" | "name" | "items" | "total" | "bundleProductId"> & { cartProductId?: string };
 
-export function Home({ heroPreview, promotions = [], bundles = [], showNewArrivals = false, budgetSeed = 0 }: {
+export function Home({ heroPreview, promotions = [], bundles = [], offerSettings, showNewArrivals = false, budgetSeed = 0 }: {
   budgetSeed?: number;
   heroPreview?: "wide" | "fade";
   promotions?: AdminHero[];
   bundles?: Kit[];
+  offerSettings?: OfferSettings;
   showNewArrivals?: boolean;
 } = {}) {
   const { addMany } = useStore();
   const { products, categories, product } = useCatalog();
   const pictured = products.filter((item) => item.imgs?.[0]);
-  const deals = products.filter((item) => !item.quantityOfferHidden && (quantityOffer(item) || (item.was && item.was > item.price))).slice(0, 7);
+  const deals = useMemo(() => heroDeals(storefrontOffers(products, product, offerSettings)), [products, product, offerSettings]);
   const best = (pictured.length ? pictured : products).slice(0, 8);
   const shop = categories[0];
   const footwear = categories.find((category) => category.id === "shoes");
@@ -270,7 +280,7 @@ export function Home({ heroPreview, promotions = [], bundles = [], showNewArriva
                   הצעת מחיר לעסק
                 </Link>
               </div>
-              <HeroDeals products={products} />
+              <HeroDeals deals={deals} />
               <ul className="hero-services" aria-label="השירותים שלנו" role="list">
                 <li>
                   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -348,7 +358,7 @@ export function Home({ heroPreview, promotions = [], bundles = [], showNewArriva
         </section>
       )}
 
-      {deals.length > 0 && <DealsCarousel products={deals} />}
+      {deals.length > 0 && <DealsCarousel deals={deals} />}
 
       <section className="wrap sec">
         <div className="sec-head">

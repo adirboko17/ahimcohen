@@ -1,21 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useStore } from "@/lib/store";
 import { IconCheck, IconFwd, IconUser } from "./icons";
 import styles from "./AccountView.module.css";
 import { CustomerOrderHistory } from "./CustomerOrderHistory";
+import { AccountView } from "./AccountView";
 
 export function CustomerDashboard() {
   const { account } = useStore();
-  const router = useRouter();
-  useEffect(() => {
-    if (!account.loading && !account.email) router.replace("/account/login");
-  }, [account.loading, account.email, router]);
-
-  if (!account.email) return <main className={styles.main}><p role="status">טוענים את החשבון…</p></main>;
+  if (account.loading) return <main className={styles.main}><p role="status">טוענים את החשבון…</p></main>;
+  if (!account.email) return <AccountView />;
   return <DashboardContent key={account.email} />;
 }
 

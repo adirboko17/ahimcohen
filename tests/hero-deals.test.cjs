@@ -13,35 +13,86 @@ function load(file, dependencies = {}) {
   return module.exports;
 }
 const quantity = load('../lib/quantity-offers.ts');
-const pricing = load('../lib/pricing.ts', { './catalog': { PM: {} } });
-const { heroDeals } = load('../lib/hero-deals.ts', { './quantity-offers': quantity, './pricing': pricing });
+const models = load('../lib/admin/models.ts');
+const catalog = load('../lib/catalog.ts', { './colors': {}, './category-placement': load('../lib/category-placement.ts') });
+const { storefrontOffers, storefrontOfferSettings, markStorefrontPromotions } = load('../lib/storefront-offers.ts', {
+  './admin/models': models, './catalog': catalog, './quantity-offers': quantity,
+});
+const { heroDeals } = load('../lib/hero-deals.ts');
 const product = extra => ({ id: 'shirt', name: 'חולצה', price: 89, ...extra });
 
-test('hero uses the qualifying total and offer destination for multi-buy products', () => {
-  const [deal] = heroDeals([product({ id: 'חולצה/א', deal: [2, 140] })]);
-  assert.equal(deal.price, 140);
-  assert.equal(deal.href, '/p/' + encodeURIComponent('חולצה/א') + '?quantity-offer=1');
-  assert.match(deal.description, /2 יחידות במבצע/);
-  assert.match(deal.description, /178/);
+test('a purchase of two and a single-product discount preserve their own prices and links', () => {
+  const id = 'חולצה/א';
+  const [card] = heroDeals(storefrontOffers([product({ id, was: 109, deal: [2, 140] })]));
+  const [single, bundle] = card.options;
+  assert.deepEqual([single.price, single.regular, bundle.price, bundle.regular], [89, 109, 140, 178]);
+  assert.equal(single.href, '/p/' + encodeURIComponent(id));
+  assert.equal(bundle.href, single.href + '?quantity-offer=1');
+  assert.equal(bundle.bundle.quantity, 2);
+  assert.equal(bundle.bundle.unitPrice, 70);
 });
 
-test('hero keeps pack price and fractional sale prices without rounding', () => {
-  const [pack, single] = heroDeals([
+test('a discounted catalog pack is listed once at the pack total', () => {
+  const { bundles, discounted } = storefrontOffers([
     product({ name: 'מארז שתי חולצות בייסיק', price: 99, was: 119 }),
     product({ id: 'sale', price: 79.9, was: 100 }),
   ]);
-  assert.equal(pack.price, 99);
-  assert.match(pack.description, /2 יחידות במארז/);
-  assert.equal(single.price, 79.9);
-  assert.equal(single.href, '/p/sale');
+  assert.equal(bundles.length, 1);
+  assert.equal(bundles[0].price, 99);
+  assert.equal(bundles[0].bundle.kind, 'pack');
+  assert.equal(discounted.length, 1);
+  assert.equal(discounted[0].price, 79.9);
 });
 
-test('hero excludes regular, invalid and sold-out products and supports zero or one offer', () => {
-  assert.deepEqual(heroDeals([]), []);
-  assert.deepEqual(heroDeals([
+test('regular packs, invalid comparators and sold-out products are excluded', () => {
+  assert.deepEqual(heroDeals(storefrontOffers([
     product({}), product({ was: 80 }), product({ price: NaN, was: 100 }),
     product({ was: 100, choices: [{ available: false }] }),
-  ]), []);
-  assert.equal(heroDeals([product({ was: 100, choices: [{ available: false }, { available: true }] })]).length, 1);
-  assert.equal(heroDeals(Array.from({ length: 10 }, (_, i) => product({ id: String(i), was: 100 }))).length, 7);
+    product({ name: 'מארז שתי חולצות ב־89 ₪' }),
+    product({ deal: [2, 178] }),
+  ])), []);
+});
+
+test('active bundles require a synced sellable variation and replace only the matching quantity', () => {
+  const item = product({ deal: [2, 160], choices: [{ id: 'm', available: true }, { id: 'l', available: false }] });
+  const tier = (id, quantity, total, active = true) => ({ id, items: [[item.id, quantity]], total, active, sourceVariantIds: ['m'] });
+  const settings = storefrontOfferSettings({ hiddenQuantityOffers: [], offers: [], bundles: [
+    tier('triple', 3, 210), tier('pair', 2, 145), tier('inactive', 4, 260, false),
+    tier('unmapped', 5, 300), tier('no-discount', 6, 534), tier('no-stock', 7, 400),
+  ] });
+  const products = [item, ...['triple', 'pair', 'inactive', 'no-discount', 'no-stock'].map(id => ({
+    id: 'bundle-cart-' + id, bundleSourceId: item.id, choices: [{ available: true, sourceVariantId: id === 'no-stock' ? 'l' : 'm' }],
+  }))];
+  const listings = storefrontOffers([item], id => products.find(product => product.id === id), settings);
+  assert.equal(listings.bundles.length, 1);
+  assert.deepEqual(listings.bundles[0].options.map(({ href }) => href), ['/p/shirt?bundle=pair', '/p/shirt?bundle=triple']);
+  assert.deepEqual(heroDeals(listings), listings.bundles);
+  assert.deepEqual(storefrontOffers([item], undefined, settings).bundles.map(({ href }) => href), ['/p/shirt?quantity-offer=1']);
+});
+
+test('promotion badges follow valid offers on both the source and linked pack page', () => {
+  const products = [
+    product({ id: 'pair-source' }), product({ id: 'pair', price: 140 }),
+    product({ id: 'regular' }), product({ id: 'size-sale', saleVariant: { price: 80, regular: 95 } }),
+    product({ id: 'sold-out', was: 99, choices: [{ available: false }] }),
+    product({ id: 'hidden', quantityOfferHidden: true, deal: [2, 140] }),
+  ];
+  const settings = { featuredBundles: [{ productId: 'pair-source', id: 'two', quantity: 2, linkedProductId: 'pair' }] };
+  assert.deepEqual(markStorefrontPromotions(products, settings).map(p => p.promotion),
+    ['quantity', 'quantity', undefined, 'sale', undefined, undefined]);
+});
+
+test('home features both offer types even when one type fills the limit', () => {
+  const products = Array.from({ length: 10 }, (_, i) => product({ id: String(i), was: 100 }));
+  const deals = heroDeals(storefrontOffers([...products, product({ deal: [2, 140] })]));
+  assert.equal(deals.length, 7);
+  assert.equal(deals[0].href, '/p/0');
+  assert.equal(deals[1].bundle.quantity, 2);
+});
+
+test('a discounted size uses its own original price and is preselected on the product page', () => {
+  const item = product({ price: 59, saleVariant: { price: 79, regular: 99, color: 'כחול', size: 'L' } });
+  const [deal] = storefrontOffers([item]).discounted;
+  assert.deepEqual([deal.price, deal.regular], [79, 99]);
+  assert.equal(deal.href, '/p/shirt?color=' + encodeURIComponent('כחול') + '&size=L');
 });

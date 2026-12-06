@@ -1,8 +1,10 @@
 import "server-only";
+import { readFile } from "node:fs/promises";
+import { parseEnv } from "node:util";
 
-export function adminDatabase() {
-  const url = process.env.SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const key = process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+export function adminDatabase(env: Record<string, string | undefined> = process.env) {
+  const url = env.SUPABASE_URL?.trim() || env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = env.SUPABASE_SECRET_KEY?.trim() || env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!url && !key) return null;
   if (!url || !key) throw new Error("Incomplete Supabase configuration");
   const base = new URL(url);
@@ -12,8 +14,12 @@ export function adminDatabase() {
   return { base, key };
 }
 
-export async function adminRequest(path: string, init: RequestInit = {}, params?: Record<string, string>) {
-  const db = adminDatabase();
+export async function previewAdminDatabase() {
+  const file = process.env.NODE_ENV === "development" && process.env.CATALOG_PREVIEW_ENV_FILE;
+  return file ? adminDatabase(parseEnv(await readFile(file, "utf8"))) : null;
+}
+
+export async function adminRequest(path: string, init: RequestInit = {}, params?: Record<string, string>, db = adminDatabase()) {
   if (!db) throw new Error("Admin database is not configured");
   const url = new URL(path, db.base);
   if (params) url.search = new URLSearchParams(params).toString();

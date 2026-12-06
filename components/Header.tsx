@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AccountLink } from "./AccountLink";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ANNOUNCEMENTS, FREE_SHIPPING } from "@/lib/catalog";
@@ -9,11 +10,42 @@ import { fmt } from "@/lib/pricing";
 import { useStore } from "@/lib/store";
 import { IconBag, IconLock, IconMenu, IconSearch, IconUser } from "./icons";
 
+const brandsMenu = "/brands";
+
+function BrandsMenu({ onSelect }: { onSelect: () => void }) {
+  const { brands, products, brand: findBrand } = useCatalog();
+  const active = new Set(products.map(product => findBrand(product.brand)?.id));
+  const visibleBrands = brands.filter(brand => active.has(brand.id)).slice(0, 30);
+
+  return (
+    <section className="mega brands-mega" id="header-brands-menu" aria-label="מותגים">
+      <div className="wrap brands-mega-inner">
+        <div className="brands-mega-heading">
+          <h2 className="k mega-title">מותגים</h2>
+          <Link href="/brands" className="brands-mega-all" onClick={onSelect}>
+            צפה בכל המותגים <span className="mega-arrow" aria-hidden="true">←</span>
+          </Link>
+        </div>
+        <div className="brands-mega-grid">
+          {visibleBrands.map(brand => (
+            <Link key={brand.id} href={`/brands/${brand.id}`} prefetch={false}
+              className="brands-mega-tile" onClick={onSelect} aria-label={`למוצרי ${brand.name}`}>
+              <span className={`brand-logo brand-logo-${brand.id}`}>
+                {brand.logo
+                  ? <img src={brand.logo} alt="" width={120} height={64} loading="lazy" decoding="async" />
+                  : <bdi>{brand.name}</bdi>}
+              </span>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function Announcement() {
   const [i, setI] = useState(0);
-  const [paused, setPaused] = useState(false);
   useEffect(() => {
-    if (paused) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let timer: number;
     const sync = () => {
@@ -23,16 +55,9 @@ export function Announcement() {
     sync();
     motion.addEventListener("change", sync);
     return () => { window.clearInterval(timer); motion.removeEventListener("change", sync); };
-  }, [paused]);
+  }, []);
   const text = ANNOUNCEMENTS[i].replace("{thr}", fmt(FREE_SHIPPING));
-  return (
-    <div className="announcement">
-      <span>{text}</span>
-      <button className="announcement-pause" type="button" aria-label={paused ? "הפעלת החלפת ההודעות" : "עצירת החלפת ההודעות"} onClick={() => setPaused(!paused)}>
-        <span aria-hidden="true">{paused ? "▶" : "Ⅱ"}</span>
-      </button>
-    </div>
-  );
+  return <div className="announcement">{text}</div>;
 }
 
 export function Header() {
@@ -85,7 +110,8 @@ export function Header() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const mc = mega ? category(mega) : undefined;
+  const brandsOpen = mega === brandsMenu;
+  const mc = mega && !brandsOpen ? category(mega) : undefined;
 
   return (
     <>
@@ -113,10 +139,10 @@ export function Header() {
             <img src="/logo.avif" alt="Cohen Brothers – Quality at Work" className="logo" />
           </Link>
           <div className="header-side end">
-            <Link href="/account" className="icon-btn">
+            <AccountLink className="icon-btn">
               <IconUser />
               {account.email ? "אזור אישי" : "חשבון"}
-            </Link>
+            </AccountLink>
             <button className="cart-btn" onClick={openCart}>
               <IconBag />
               סל
@@ -127,6 +153,10 @@ export function Header() {
         <div className="nav-wrap">
           <div className="nav-clip">
             <nav className="main-nav scroller">
+              <Link href="/offers" className="nav-link offers-nav-link" aria-current={path === "/offers" ? "page" : undefined}
+                onFocus={() => setMega(null)} onMouseEnter={() => setMega(null)} onClick={() => setMega(null)}>
+                <span>מבצעים</span>
+              </Link>
               <span className="nav-key-help" id="category-key-help">לחצו על חץ למטה למעבר לתתי הקטגוריות.</span>
               {categories.filter((c) => c.id !== "redback").map((c) => (
                 <Link
@@ -148,12 +178,24 @@ export function Header() {
                   {c.name}
                 </Link>
               ))}
-              <Link href="/brands" className={`nav-link ${brandsActive ? "on" : ""}`} aria-current={brandsActive ? "page" : undefined} onMouseEnter={() => setMega(null)} onFocus={() => setMega(null)} onClick={() => setMega(null)}>
+              <Link href="/brands" className={`nav-link ${brandsActive || brandsOpen ? "on" : ""}`}
+                aria-current={brandsActive ? "page" : undefined} aria-expanded={brandsOpen}
+                aria-controls={brandsOpen ? "header-brands-menu" : undefined}
+                onMouseEnter={e => { megaOrigin.current = e.currentTarget; setMega(brandsMenu); }}
+                onFocus={e => { megaOrigin.current = e.currentTarget; setMega(brandsMenu); }}
+                onClick={() => setMega(null)}
+                onKeyDown={e => {
+                  if (e.key !== "ArrowDown") return;
+                  e.preventDefault();
+                  setMega(brandsMenu);
+                  requestAnimationFrame(() => document.querySelector<HTMLAnchorElement>("#header-brands-menu a")?.focus());
+                }}>
                 מותגים
               </Link>
             </nav>
           </div>
         </div>
+        {brandsOpen && <BrandsMenu onSelect={() => setMega(null)} />}
         {mc && (
           <div className="mega">
             <div className="mega-in">
@@ -193,9 +235,9 @@ export function Header() {
             <img src="/logo.avif" alt="Cohen Brothers" style={{ height: 24, display: "block" }} />
           </Link>
           <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <Link href="/account" className="m-ico" aria-label="אזור אישי">
+            <AccountLink className="m-ico" iconOnly>
               <IconUser size={22} />
-            </Link>
+            </AccountLink>
             <button className="m-ico" onClick={openCart} aria-label="סל">
               <IconBag size={22} />
               {count > 0 && <span className="m-count">{count}</span>}

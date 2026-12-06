@@ -6,7 +6,7 @@ import { ProductBrand } from "./ProductBrand";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { FREE_SHIPPING, phOf, swatchColor, colorLabel, type Product } from "@/lib/catalog";
+import { FREE_SHIPPING, phOf, swatchColor, colorLabel, isProductSoldOut, type Product } from "@/lib/catalog";
 import { useCatalog } from "@/lib/catalog-context";
 import { uniqueColors } from "@/lib/colors";
 import { offerCartQuantity, quantityOffer } from "@/lib/quantity-offers";
@@ -19,6 +19,8 @@ import { productSizeOptions, sizeLabel } from "@/lib/sizes";
 import { useStore } from "@/lib/store";
 import { IconCheck, IconFwd, IconPackages, IconPhone, IconPin, IconTruck } from "./icons";
 import { ProductTile } from "./ProductTile";
+import { PromotionBadge } from "./PromotionBadge";
+import { SOLD_OUT_LABEL, SoldOutBadge } from "./SoldOutBadge";
 import { ProductReviews, ProductReviewsLink, reviewSummary, type ReviewInteraction } from "./ProductReviews";
 import { QuantityUnitPicker } from "./QuantityUnitPicker";
 import { quantitySelection, type QuantityUnit } from "@/lib/quantity-selection";
@@ -238,7 +240,9 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
   if (discounted) bTotal = setOffer.price;
 
   const addBg = toastOn ? "#1F7A3D" : "#111";
+  const soldOut = isProductSoldOut(p);
   const inStock = separateUnits ? !!units?.complete : sizeOptions.some(option => option.available);
+  const addUnavailable = soldOut || (!separateUnits && !inStock);
   const stockMessage = separateUnits && !selectionReady ? `${selectByVariant ? unitPrompt : "בחרו צבע ומידה לכל יחידה"} לבדיקת זמינות`
     : inStock ? "המוצר הזה זמין במלאי" : "המוצר אינו זמין במלאי בצבע שנבחר";
 
@@ -325,6 +329,8 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
             </div>
             {base.promoLabel && <span className="badge y product-promo-label">{base.promoLabel}</span>}
             <h1>{p.name}</h1>
+            {soldOut ? <SoldOutBadge /> : null}
+            {base.promotion && <PromotionBadge kind={base.promotion} />}
             <ProductReviewsLink summary={ratings} interaction={reviewInteraction} onReviewInteraction={setReviewInteraction} />
             <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
               <span style={{ fontSize: 28, fontWeight: 800 }} aria-live="polite">{selectedPack || mixedPack || managed?.quantityOffer ? fmt(line) : offer || hasPackages ? lineLabel : fmt(unitPrice)}</span>
@@ -448,21 +454,21 @@ function ProductDetails({ id, setSetting, initialColor, initialSize, initialBund
 
           <div className="add-row buy-pad">
             <div className="qty">
-              <button disabled={qty >= 250} onClick={() => setQty((n) => Math.min(250, n + 1))} aria-label={mixedPack ? "הוספת מארז" : "הוספת יחידה"}>+</button>
+              <button disabled={soldOut || qty >= 250} onClick={() => setQty((n) => Math.min(250, n + 1))} aria-label={mixedPack ? "הוספת מארז" : "הוספת יחידה"}>+</button>
               <span>{qty}</span>
-              <button disabled={qty <= 1} onClick={() => setQty((n) => Math.max(1, n - 1))} aria-label={mixedPack ? "הפחתת מארז" : "הפחתת יחידה"}>−</button>
+              <button disabled={soldOut || qty <= 1} onClick={() => setQty((n) => Math.max(1, n - 1))} aria-label={mixedPack ? "הפחתת מארז" : "הפחתת יחידה"}>−</button>
             </div>
-            <button className="btn product-add-btn" disabled={!separateUnits && !inStock} style={{ background: `var(--product-add-background, ${addBg})` }} onClick={add}>
-              <span>{!separateUnits && !inStock ? "אזל מהמלאי" : selectionReady ? "הוספה לסל" : separateUnits ? unitPrompt : "בחרו מידה"}</span>
-              <span className="product-add-price"><span className="desk">· </span>{lineLabel}</span>
+            <button className="btn product-add-btn" disabled={addUnavailable} style={{ background: `var(--product-add-background, ${addBg})` }} onClick={add}>
+              <span>{addUnavailable ? SOLD_OUT_LABEL : selectionReady ? "הוספה לסל" : separateUnits ? unitPrompt : "בחרו מידה"}</span>
+              {!soldOut && <span className="product-add-price"><span className="desk">· </span>{lineLabel}</span>}
             </button>
           </div>
-          <div className={`stock product-stock buy-pad${inStock ? "" : " is-unavailable"}`} role="status">
+          {!soldOut && <div className={`stock product-stock buy-pad${inStock ? "" : " is-unavailable"}`} role="status">
             <span className="sq" style={{ background: "currentColor" }} aria-hidden="true" />
             {stockMessage}{inStock && inCart ? ` · ${inCart} כבר בסל` : ""}
-          </div>
+          </div>}
 
-          {extras.length > 0 && <div className="bundle" style={{ marginInline: undefined }}>
+          {!soldOut && extras.length > 0 && <div className="bundle" style={{ marginInline: undefined }}>
             <div className="bundle-h">
               <span style={{ fontSize: 16, fontWeight: 800 }}>השלימו את הסט</span>
               {bRegular - bTotal > 0 && <span className="save-tag y">חיסכון {fmt(bRegular - bTotal)}</span>}

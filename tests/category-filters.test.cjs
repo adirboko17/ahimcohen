@@ -21,6 +21,7 @@ function load(file, dependencies = {}) {
       : name === "@/lib/use-cart-quote" ? { useCartQuote: () => ({ pending: false }) }
       : name === "@/lib/cart-groups" ? load("lib/cart-groups.ts", { "./quantity-offers": load("lib/quantity-offers.ts") })
       : name === "./CheckoutButton" ? load("components/CheckoutButton.tsx", { "@/app/actions/shopify-checkout": { beginShopifyCheckout: () => { throw new Error("Unexpected checkout during rendering"); } }, ...dependencies })
+      : name === "./OfferOptions" ? load("components/OfferOptions.tsx", dependencies)
       : name === "./ProductImage" ? load("components/ProductImage.tsx", dependencies)
       : name === "./MobileFilterSheet" ? load("components/MobileFilterSheet.tsx", dependencies)
       : name === "./CategoryScroller" ? load("components/CategoryScroller.tsx", dependencies)
@@ -29,12 +30,18 @@ function load(file, dependencies = {}) {
       : name === "@/lib/page-scroll-lock" ? load("lib/page-scroll-lock.ts")
       : name === "@/lib/use-store-dialog" ? load("lib/use-store-dialog.ts")
       : name === "./ProductBrand" ? load("components/ProductBrand.tsx", { "@/lib/catalog-context": { useCatalog: () => ({ brand: brandByName }) } })
+      : name === "./PromotionBadge" ? load("components/PromotionBadge.tsx", { "./icons": load("components/icons.tsx") })
+      : name === "./SoldOutBadge" ? load("components/SoldOutBadge.tsx")
       : name === "@/lib/brands" ? load("lib/brands.ts")
       : name === "@/lib/product-search" ? load("lib/product-search.ts")
       : name === "./QuantityUnitPicker" ? load("components/QuantityUnitPicker.tsx", dependencies)
       : name === "./UnitSwatchSelect" ? load("components/UnitSwatchSelect.tsx", dependencies)
       : name === "@/lib/quantity-selection" ? load("lib/quantity-selection.ts", { "./sizes": sizes })
       : name === "@/lib/quantity-offers" ? load("lib/quantity-offers.ts")
+      : name === "@/lib/storefront-offers" ? load("lib/storefront-offers.ts", {
+        "./admin/models": load("lib/admin/models.ts"), "./catalog": storefrontCatalog,
+        "./quantity-offers": load("lib/quantity-offers.ts"),
+      })
       : name === "@/lib/checkout-return" ? load("lib/checkout-return.ts")
       : name === "@/lib/image-sources" ? load("lib/image-sources.ts") : require(name), module, module.exports,
   );
@@ -52,7 +59,7 @@ const productSelection = load("lib/product-selection.ts", { "./colors": colors, 
 const { ProductTile } = load("components/ProductTile.tsx", {
   "@/lib/product-tile-photos": load("lib/product-tile-photos.ts"),
   "next/link": ({ children, ...props }) => React.createElement("a", props, children),
-  "@/lib/catalog": { ...colors, phOf: () => "" },
+  "@/lib/catalog": storefrontCatalog,
   "@/lib/catalog-context": { useCatalog: () => ({ category: () => ({ name: "Work" }) }) },
   "@/lib/colors": colors,
   "@/lib/pricing": { fmt: String, saleBadge: () => "Sale" },
@@ -409,7 +416,7 @@ function renderProduct(product, initialColor, initialSize, extras = [], fromQuan
   const { ProductView } = load("components/ProductView.tsx", {
     "next/link": ({ children, ...props }) => React.createElement("a", props, children),
     "next/navigation": { useRouter: () => ({}) },
-    "@/lib/catalog": { ...colors, FREE_SHIPPING: 299, phOf: () => "" },
+    "@/lib/catalog": storefrontCatalog,
     "@/lib/catalog-context": { useCatalog: () => ({ product: (id) => [product, ...extras].find((p) => p.id === id), category: () => ({ name: "Work" }), products: [product, ...extras], brand: brandByName }) },
     "@/lib/colors": colors,
     "@/lib/product-selection": productSelection,
@@ -438,14 +445,32 @@ test("a linked pack is a product link and leaves the base product quantity at on
 });
 
 test("product purchase controls stay inline and stock reflects available variants", () => {
-  const available = renderProduct(picturedCatalog[0], "white", "L");
+  const product = picturedCatalog[0];
+  const available = renderProduct(product, "white", "L");
   assert.match(available, /class="btn product-add-btn"/);
   assert.doesNotMatch(available, /buybar|has-buybar|btn desk/);
   assert.match(available, /המוצר הזה זמין במלאי/);
-  const unavailable = renderProduct({ ...picturedCatalog[0], choices: picturedCatalog[0].choices.map(choice => ({ ...choice, available: false })) });
+  assert.doesNotMatch(available, /class="sold-out-badge"/);
+  const soldOut = { ...product, choices: product.choices.map(choice => ({ ...choice, available: false })) };
+  const unavailable = renderProduct(soldOut);
   assert.match(unavailable, /class="btn product-add-btn" disabled=""/);
-  assert.match(unavailable, /המוצר אינו זמין במלאי/);
+  assert.match(unavailable, /<\/h1><span class="sold-out-badge">.*?אזל מהמלאי<\/span>/);
   assert.doesNotMatch(unavailable, /המוצר הזה זמין במלאי/);
+
+  const renderTile = (p) => renderToStaticMarkup(React.createElement(ProductTile, { p }));
+  for (const [promotion, label] of [["sale", "מבצע"], ["quantity", "מבצע כמות"]]) {
+    const promoted = { ...product, promotion };
+    assert.match(renderTile(promoted), new RegExp('class="promotion-badge".+?' + label));
+    assert.match(renderProduct(promoted), new RegExp('</h1><span class="promotion-badge".+?' + label));
+  }
+  assert.doesNotMatch(renderTile(product), /class="promotion-badge"/);
+  assert.match(renderTile(soldOut), /class="sold-out-badge".*?אזל מהמלאי/);
+  assert.doesNotMatch(renderTile(soldOut), /class="quick"/);
+  for (const p of [product, { ...product, choices: [] }, { ...product, choices: undefined }]) {
+    const tile = renderTile(p);
+    assert.doesNotMatch(tile, /class="sold-out-badge"/);
+    assert.match(tile, /class="quick"/);
+  }
 });
 
 test("entering a quantity offer preselects its quantity while a packed product stays at one", () => {
@@ -615,6 +640,7 @@ test("quantity offers page links only verified managed offers to the selected pa
     return renderToStaticMarkup(React.createElement(QuantityOffersView, { managedOffers: [offer], featuredBundles: [feature] }));
   }
   const verified = render(true);
+  assert.equal((verified.match(/class="quantity-card"/g) || []).length, 1);
   assert.match(verified, /href="\/p\/variants\?bundle=offer"/);
   assert.match(verified, /href="\/p\/variants\?bundle=feature"/);
   assert.match(verified, /<bdi>120<\/bdi>/);
@@ -625,20 +651,40 @@ test("quantity offers page links only verified managed offers to the selected pa
   assert.match(unverified, /quantity-offer=1/);
 });
 
-test("general offers show current product discounts without a separate quantity listing", () => {
+test("general offers show both current product discounts and quantity offers", () => {
   const discounted = { ...picturedCatalog[0], price: 49, was: 65, deal: [2, 85] };
   const quantityOnly = { ...discounted, id: "quantity-only", was: undefined };
+  let products = [discounted, quantityOnly];
   const { QuantityOffersView } = load("components/QuantityOffersView.tsx", {
     "next/link": ({ children, ...props }) => React.createElement("a", props, children),
     "@/lib/admin/models": load("lib/admin/models.ts"),
-    "@/lib/catalog-context": { useCatalog: () => ({ products: [discounted, quantityOnly] }) },
+    "@/lib/catalog-context": { useCatalog: () => ({ products }) },
     "@/lib/pricing": { fmt: String },
     "@/lib/quantity-offers": load("lib/quantity-offers.ts"),
-    "./ProductTile": { ProductTile }, "./icons": { IconBag: () => null },
+    "./ProductTile": { ProductTile }, "./icons": load("components/icons.tsx"),
   });
-  const html = renderToStaticMarkup(React.createElement(QuantityOffersView, { discountedOnly: true }));
+  const html = renderToStaticMarkup(React.createElement(QuantityOffersView, { showProductDiscounts: true }));
   assert.match(html, /href="\/p\/variants"/);
-  assert.doesNotMatch(html, /quantity-only|quantity-offer=1|מבצעי כמות/);
+  assert.match(html, /href="\/p\/quantity-only\?quantity-offer=1"/);
+  assert.match(html, /יחידה אחת/);
+  assert.equal((html.match(/class="quantity-card"/g) || []).length, 2);
+  assert.doesNotMatch(html, /<h2[^>]*>מבצעי כמות/);
+  assert.match(html, /<h1 class="k page-title">המבצעים שלנו<\/h1>/);
+  assert.match(html, /role="status">2 מוצרים/);
+  assert.match(html, /aria-label="מיון מבצעים"/);
+  assert.doesNotMatch(html, /offers-empty/);
+
+  products = [quantityOnly];
+  const quantity = renderToStaticMarkup(React.createElement(QuantityOffersView, { showProductDiscounts: true }));
+  assert.match(quantity, /href="\/p\/quantity-only\?quantity-offer=1"/);
+  assert.doesNotMatch(quantity, /offers-empty/);
+
+  products = [];
+  const empty = renderToStaticMarkup(React.createElement(QuantityOffersView, { showProductDiscounts: true }));
+  assert.match(empty, /<h1 class="k page-title">המבצעים שלנו<\/h1><\/header><div class="offers-empty">/);
+  assert.match(empty, /class="offers-empty-icon"><svg[^>]*aria-hidden="true"/);
+  assert.match(empty, /<p>כרגע אין מוצרים במבצע\.<\/p>/);
+  assert.doesNotMatch(empty, /<img|<button|חזרה לדף הבית|quantity-hero-count/);
 });
 
 test("size-only and multiple filters carry a matching color-size pair into both product links", () => {

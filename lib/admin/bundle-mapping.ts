@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { cache } from "react";
 import { shopDomain } from "@/lib/shopify/config";
+import { adminDatabase, previewAdminDatabase } from "./database";
 import type { AdminBundle } from "./models";
 
 export type BundleVariantMapping = { tierId: string; sourceVariantId: string; variantId: string; price: number };
@@ -18,19 +19,15 @@ export function bundleRevision(tiers: AdminBundle[]) {
   return createHash("sha256").update(JSON.stringify(configuration)).digest("hex");
 }
 
-function connection() {
-  const url = process.env.SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const key = process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!url || !key) throw new Error("נדרש חיבור Supabase למיפוי וריאציות הבאנדל.");
-  const endpoint = new URL("/rest/v1/ahim_bundle_mappings", url);
-  if (endpoint.protocol !== "https:" && !(endpoint.protocol === "http:" && ["localhost", "127.0.0.1"].includes(endpoint.hostname))) {
-    throw new Error("כתובת Supabase אינה תקינה.");
-  }
+function connection(db = adminDatabase()) {
+  if (!db) throw new Error("נדרש חיבור Supabase למיפוי וריאציות הבאנדל.");
+  const { base, key } = db;
+  const endpoint = new URL("/rest/v1/ahim_bundle_mappings", base);
   return { endpoint, headers: { apikey: key, ...(key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {}) } };
 }
 
-export async function fetchBundleMappings(sourceProductId?: string): Promise<BundleMapping[]> {
-  const { endpoint, headers } = connection();
+async function requestBundleMappings(sourceProductId?: string, db?: ReturnType<typeof adminDatabase>): Promise<BundleMapping[]> {
+  const { endpoint, headers } = connection(db);
   endpoint.searchParams.set("shop_domain", `eq.${shopDomain()}`);
   if (sourceProductId) endpoint.searchParams.set("source_product_id", `eq.${sourceProductId}`);
   endpoint.searchParams.set("select", "source_product_id,shopify_product_id,revision,variants");
@@ -39,7 +36,12 @@ export async function fetchBundleMappings(sourceProductId?: string): Promise<Bun
   return await response.json() as BundleMapping[];
 }
 
-export const readBundleMappings = cache(() => fetchBundleMappings());
+export function fetchBundleMappings(sourceProductId?: string) {
+  return requestBundleMappings(sourceProductId);
+}
+
+export const readBundleMappings = cache(async () =>
+  requestBundleMappings(undefined, adminDatabase() ?? await previewAdminDatabase()));
 
 export async function saveBundleMapping(mapping: BundleMapping) {
   const { endpoint, headers } = connection();

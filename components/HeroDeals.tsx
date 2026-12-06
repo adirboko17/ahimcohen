@@ -1,15 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Product } from "@/lib/catalog";
-import { heroDeals } from "@/lib/hero-deals";
+import { useEffect, useRef, useState } from "react";
+import { fmt } from "@/lib/pricing";
+import type { ProductPromotion } from "@/lib/storefront-offers";
 import { ProductImage } from "./ProductImage";
 
 const INTERVAL = 6000;
 
-export function HeroDeals({ products }: { products: Product[] }) {
-  const deals = useMemo(() => heroDeals(products), [products]);
+export function HeroDeals({ deals }: { deals: ProductPromotion[] }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -45,10 +44,18 @@ export function HeroDeals({ products }: { products: Product[] }) {
     if (!playing) return;
     const timer = window.setTimeout(() => setIndex(value => (value + 1) % deals.length), INTERVAL);
     return () => window.clearTimeout(timer);
-  }, [playing, current?.id, deals.length]);
+  }, [playing, current?.href, deals.length]);
 
   if (!current) return null;
-  const image = current.image && current.image !== failedImage ? current.image : undefined;
+  const photo = current.saleVariant?.image ?? current.product.imgs?.[0];
+  const image = photo && photo !== failedImage ? photo : undefined;
+  const quantityLabel = current.bundle && `${current.bundle.quantity} ${current.bundle.quantityLabel}`;
+  const tiers = current.options?.filter(option => option.bundle) ?? [];
+  const compare = tiers.length > 1;
+  const savings = tiers.slice(0, 2).map(({ bundle, price, regular }) =>
+    `${bundle!.quantity} ${bundle!.quantityLabel} · חיסכון ${fmt(regular - price)}`);
+  const label = compare ? `${current.title}, ${savings.join(", ")}. לכל האפשרויות`
+    : `${current.title} · ${quantityLabel ? `${quantityLabel} ב־` : ""}${fmt(current.price)} במקום ${fmt(current.regular)}`;
 
   return (
     <div
@@ -61,14 +68,18 @@ export function HeroDeals({ products }: { products: Product[] }) {
       onFocusCapture={() => setFocused(true)}
       onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
     >
-      <Link href={current.href} className={`hero-deal${image ? " hero-deal-image-link" : ""}`} onPointerDown={() => setPressed(true)} onPointerUp={() => setPressed(false)} onPointerCancel={() => setPressed(false)} onPointerLeave={() => setPressed(false)} aria-label={`${current.title}, ${current.description} - לפרטי המבצע`}>
-        <span key={current.id} className={`hero-deal-slide${image ? " hero-deal-with-image" : ""}`}>
+      <Link href={compare ? "/offers" : current.href} className={`hero-deal${image ? " hero-deal-image-link" : ""}`} onPointerDown={() => setPressed(true)} onPointerUp={() => setPressed(false)} onPointerCancel={() => setPressed(false)} onPointerLeave={() => setPressed(false)} aria-label={label}>
+        <span key={current.href} className={`hero-deal-slide${image ? " hero-deal-with-image" : ""}`}>
           {image && <span className="hero-deal-thumbnail">
             <ProductImage src={image} alt="" sizes="(max-width: 767px) 80px, 96px" maxWidth={192} width={96} height={96} onError={() => setFailedImage(image)} />
           </span>}
           <span className="hero-deal-copy">
             <span className="hero-deal-name">{current.title}</span>
-            <span className="hero-deal-description">{current.description}</span>
+            {compare ? <span className="hero-deal-comparison">{savings.map(line => <span key={line}>{line}</span>)}</span> : <span className="hero-deal-description">
+              {quantityLabel && <span className="hero-deal-quantity">{quantityLabel}</span>}
+              <strong><bdi>{fmt(current.price)}</bdi></strong>
+              {quantityLabel ? <span>חיסכון {fmt(current.regular - current.price)}</span> : <s><bdi>{fmt(current.regular)}</bdi></s>}
+            </span>}
           </span>
         </span>
       </Link>
@@ -84,7 +95,7 @@ export function HeroDeals({ products }: { products: Product[] }) {
         </div>
       )}
       <span className="hero-deal-progress" aria-hidden="true">
-        <span key={`${current.id}-${playing}`} className={playing ? "is-playing" : ""} />
+        <span key={`${current.href}-${playing}`} className={playing ? "is-playing" : ""} />
       </span>
     </div>
   );

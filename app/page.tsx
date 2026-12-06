@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import { Home } from "@/components/Home";
 import { readAdminStore } from "@/lib/admin/storage";
 import { bundleCartProductId, heroIsPublished } from "@/lib/admin/models";
+import { storefrontOfferSettings } from "@/lib/storefront-offers";
 
 export default async function Page() {
   const settings = await readAdminStore();
@@ -9,5 +10,5 @@ export default async function Page() {
     id, name, items, total, bundleProductId, cartProductId: sourceVariantIds ? bundleCartProductId(id) : undefined,
   }));
   const promotions = settings.heroes.filter((hero) => heroIsPublished(hero, settings.activeHero));
-  return <Home promotions={promotions} bundles={bundles} showNewArrivals budgetSeed={randomInt(2 ** 32)} />;
+  return <Home promotions={promotions} bundles={bundles} offerSettings={storefrontOfferSettings(settings)} showNewArrivals budgetSeed={randomInt(2 ** 32)} />;
 }

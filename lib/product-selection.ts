@@ -12,7 +12,10 @@ export function cartProductImage(product: Product, line: Pick<CartLine, "color" 
 }
 
 export function productColorIndex(product: Product, requestedColor?: string, requestedSize?: string): number {
-  if (requestedColor) return Math.max(0, product.colors.findIndex((color) => matchesColorFilter([color], [requestedColor])));
+  if (requestedColor) {
+    const exact = product.colors.indexOf(requestedColor);
+    return exact >= 0 ? exact : Math.max(0, product.colors.findIndex((color) => matchesColorFilter([color], [requestedColor])));
+  }
   if (requestedSize) {
     const choice = product.choices?.find((choice) => choice.available && matchesSizeFilter([choice.size], [requestedSize]));
     if (choice) return Math.max(0, product.colors.findIndex((color) => matchesColorFilter([color], [choice.color])));
