@@ -1,4 +1,6 @@
 node_modules
+tmp/face-tools/
+scripts/face-review/__pycache__/
 .generated/
 .next
 .next-dev/

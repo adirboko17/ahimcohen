@@ -4,26 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { catalogPrice, supplierUrl } from "@/lib/suppliers/catalog-model";
-import type { SupplierBrand } from "@/lib/suppliers/brand";
-import type { Preview } from "@/lib/suppliers/storage";
-import type { SupplierCollectionOption } from "@/lib/suppliers/storefront-collections";
+import type { SupplierProductCard } from "@/lib/suppliers/product-card";
+import { categoryIsPicked, supplierCategoryFields, toggleSupplierCategory } from "@/lib/suppliers/category-paths";
 import { IconCheck, IconFwd, IconSearch } from "./icons";
 import { SupplierIssueDecision } from "./SupplierIssueReview";
 
-type Props = {
-  id: string;
-  row: Pick<Preview, "snapshot" | "scanned_at" | "revision">;
-  brand: SupplierBrand;
-  collections: SupplierCollectionOption[];
-  selected: string[];
-  proposedCategory?: { id: string; parent: string; sub: string };
-  shopifyUrl?: string;
-  siteUrl?: string;
-  canPublish: boolean;
-  domain: string;
-  finalPrices: Record<string, number>;
-  scanError: string | null;
-  issue?: { message: string; run: string; locked: boolean };
+type Props = SupplierProductCard & {
   reviewHref?: string;
   embedded?: boolean;
   onUpdated?: () => void;
@@ -41,7 +27,7 @@ function priceRange(prices: number[], currency: string) {
     (currency === "ILS" ? " ₪" : " " + currency);
 }
 
-export function SupplierPreview({ id, row, brand, collections, selected, proposedCategory, shopifyUrl, siteUrl,
+export function SupplierPreview({ id, row, brand, collections, selected, categoryGroups, linkedPaths, proposedCategory, shopifyUrl, siteUrl,
   canPublish, domain, finalPrices, scanError, issue, reviewHref, embedded, onUpdated }: Props) {
   const router = useRouter();
   const confirmPublish = useRef<HTMLDialogElement>(null);
@@ -58,17 +44,19 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
   const pending = !!busy || refreshing;
   const p = row.snapshot;
   const linked = !!shopifyUrl;
-  const initial = JSON.stringify(selected);
+  const initial = JSON.stringify([row.revision, selected]);
   const ids = !linked && editedCollections?.initial === initial ? editedCollections.ids : selected;
   const picked = collections.filter(collection => ids.includes(collection.id));
-  const paths = [...new Map(picked.flatMap(collection => collection.paths)
-    .map(path => [JSON.stringify([path.parentId, path.sub]), path])).values()];
-  const withoutPath = picked.filter(collection => !collection.paths.length);
+  const options = categoryGroups.flatMap(group => group.options);
+  const paths = linkedPaths ?? options.filter(option => categoryIsPicked(option, ids));
+  const mapped = new Set(options.flatMap(option => option.ids));
+  const otherCollections = collections.filter(collection => !mapped.has(collection.id));
+  const withoutPath = linked ? picked.filter(collection => !collection.paths.length) : otherCollections.filter(collection => ids.includes(collection.id));
+  const hasSelection = paths.length > 0 || withoutPath.length > 0;
   const showProposal = proposedCategory && !paths.some(path => path.parentId === proposedCategory.id && path.sub === proposedCategory.sub);
-  const visibleCollections = collections.filter(collection => {
-    const label = [collection.title, ...collection.paths.flatMap(path => [path.parent, path.sub])].join(" ");
-    return label.toLowerCase().includes(search.trim().toLowerCase());
-  });
+  const query = search.trim().toLowerCase();
+  const visibleOptions = options.filter(option => (option.parent + " " + option.sub).toLowerCase().includes(query));
+  const visibleCollections = otherCollections.filter(collection => collection.title.toLowerCase().includes(query));
   const currentBrand = (linked ? brand.name : editedBrand ?? brand.name);
   const cleanTitle = title.trim().replace(/\s+/g, " ");
   const brandWarning = !currentBrand.trim() ? "המותג לא זוהה. אפשר להזין את שם המותג לפני הפרסום." :
@@ -102,7 +90,7 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
 
   function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canPublish || scanError || !linked && (!picked.length || !storePrice || !cleanTitle)) return;
+    if (!canPublish || scanError || !linked && (!hasSelection || !storePrice || !cleanTitle)) return;
     if (!linked) {
       if (embedded) setConfirming(true);
       else confirmPublish.current?.showModal();
@@ -118,7 +106,9 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
     form.set("title", cleanTitle);
     form.set("description", description);
     form.set("brand", currentBrand);
-    for (const collection of picked) form.append("collection", collection.id);
+    for (const [field, values] of Object.entries(supplierCategoryFields(categoryGroups, collections, ids))) {
+      for (const value of values) form.append(field, value);
+    }
     void run("publish", form);
   }
 
@@ -199,7 +189,7 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
             </li>)}
           </ul> : !showProposal && <p className="supplier-product-warning">{picked.length
             ? "לאוספים שנבחרו אין מיקום בקטגוריות האתר."
-            : "יש לבחור אוסף Shopify כדי לראות את הקטגוריה ותת־הקטגוריה באתר."}</p>}
+            : "טרם נבחרה קטגוריה באתר."}</p>}
           {withoutPath.length > 0 && <ul className="supplier-product-unplaced">
             {withoutPath.map(collection => <li key={collection.id}><bdi>{collection.title}</bdi>
               <small>{collection.published ? "טרם חובר לקטגוריה באתר" : "האוסף טרם פורסם לערוץ האתר"}</small>
@@ -208,12 +198,17 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
           {showProposal && <p className="supplier-product-warning">הצעת שיוך · {proposedCategory.parent} / {proposedCategory.sub}</p>}
           {(!paths.length || showProposal) && <Link href={supplierUrl(domain, "category-review")} prefetch={false}>לבדיקת קטגוריות</Link>}
           {!linked && <details className="supplier-product-collection-picker">
-            <summary>{picked.length ? `עריכת אוספי Shopify · ${picked.length} נבחרו` : "בחירת אוספי Shopify"}</summary>
+            <summary>{hasSelection ? "עריכת הקטגוריות והאוספים" : "בחירת קטגוריות ואוספים"}</summary>
             <label className="supplier-product-collection-search"><IconSearch size={16} />
               <input type="search" aria-label="חיפוש אוסף או קטגוריה" placeholder="חיפוש אוסף או קטגוריה"
                 value={search} onChange={event => setSearch(event.target.value)} />
             </label>
-            <div className="supplier-product-collection-options" role="group" aria-label="אוספים לבחירה">
+            <div className="supplier-product-collection-options" role="group" aria-label="קטגוריות ואוספים לבחירה">
+              {visibleOptions.map(option => <label key={option.key}>
+                <input type="checkbox" checked={categoryIsPicked(option, ids)} disabled={pending}
+                  onChange={() => setEditedCollections({ initial, ids: toggleSupplierCategory(option, ids) })} />
+                <span>{[option.parent, option.sub].filter(Boolean).join(" / ")}</span>
+              </label>)}
               {visibleCollections.map(collection => <label key={collection.id}>
                 <input type="checkbox" checked={ids.includes(collection.id)} disabled={pending}
                   onChange={event => setEditedCollections({ initial, ids: event.target.checked
@@ -222,7 +217,7 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
                   {collection.paths.length > 0 && <small>{collection.paths.map(path => [path.parent, path.sub].filter(Boolean).join(" / ")).join(" · ")}</small>}
                 </span>
               </label>)}
-              {!visibleCollections.length && <p>לא נמצאו אוספים מתאימים.</p>}
+              {!visibleOptions.length && !visibleCollections.length && <p>לא נמצאו קטגוריות או אוספים מתאימים.</p>}
             </div>
           </details>}
         </section>
@@ -233,7 +228,7 @@ export function SupplierPreview({ id, row, brand, collections, selected, propose
           <strong>{storePrice ? `מחיר באתר · ${storePrice}` : "נדרש מחיר בשקלים לפני הפרסום"}</strong>
           {!storePrice && <Link href={supplierUrl(domain, "catalog") + "#catalog-item-" + id}>להגדרת מחיר בקטלוג הספק</Link>}
         </div>
-        <button type="submit" className="btn admin-primary" disabled={pending || !!scanError || !linked && (!picked.length || !storePrice || !cleanTitle)}>
+        <button type="submit" className="btn admin-primary" disabled={pending || !!scanError || !linked && (!hasSelection || !storePrice || !cleanTitle)}>
           {busy === "publish" ? "מפרסם ומאמת זמינות…" : "פרסם באתר"}
         </button>
       </div>}

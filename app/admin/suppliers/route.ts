@@ -26,7 +26,7 @@ import { importDraft } from "@/lib/suppliers/shopify";
 import { catalogPublicationStates, previewSupplierChanges, refreshLinkedProduct, unpublishLinkedProduct } from "@/lib/suppliers/publication";
 import { explainSupplierIssue } from "@/lib/suppliers/issue-reasons";
 import { revalidateTag } from "next/cache";
-import { approveSupplierCategory, createStorefrontCategory } from "@/lib/suppliers/category-approval";
+import { approveSupplierCategory, createStorefrontCategory, resolveSupplierCategoryPaths } from "@/lib/suppliers/category-approval";
 import { detectSupplierBrand } from "@/lib/suppliers/brand";
 import { readSupplierDefaultBrand, saveSupplierDefaultBrand } from "@/lib/suppliers/brand-settings";
 import { readLocatedCatalogBatch } from "@/lib/suppliers/located-catalog";
@@ -324,8 +324,10 @@ export async function POST(request: Request) {
           detectSupplierBrand(row.snapshot, await readSupplierDefaultBrand(site.domain)).name;
         if (brand.length > 150) throw new Error("שם המותג ארוך מדי.");
         const copy = storefrontCopy(form, row.snapshot);
-        const collections = [...new Set(form.getAll("collection").map(String))];
         const snapshot = pricedProduct({ ...row.snapshot, ...copy, brand }, site.percent, row.manual_price);
+        const paths = form.getAll("categoryPath");
+        const resolved = paths.length ? await resolveSupplierCategoryPaths(paths) : [];
+        const collections = [...new Set([...form.getAll("collection").map(String), ...resolved])];
         const imported = await importDraft(row, collections, snapshot, site.percent);
         const linked = await getPreview(domain, imported.sourceId ?? id);
         if (!linked || linked.shopify_product_id !== imported.id || linked.scan_error) {
