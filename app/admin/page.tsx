@@ -47,7 +47,7 @@ export const metadata: Metadata = { title: "ניהול החנות", robots: { in
 const tabs = {
   sets: { title: "השלימו את הסט", create: "", edit: "", description: "בחרו מוצר כדי לראות את הסט שמוצג בעמוד שלו.", Icon: IconPackages },
   bundles: { title: "באנדלים למוצרים", create: "באנדל חדש", edit: "עריכת באנדל", description: "נהלו את החבילות שמוצעות ללקוחות בדפי המוצרים.", Icon: IconPackages },
-  kits: { title: "ערכות לדף הבית", create: "ערכה חדשה", edit: "עריכת ערכה", description: "חבילות של כמה מוצרים במחיר אחד משתלם, שמוצגות בדף הבית תחת ״ערכות עבודה״.", Icon: IconPackages },
+  kits: { title: "חבילות מוצרים", create: "חבילה חדשה", edit: "עריכת חבילה", description: "חבילות של כמה מוצרים במחיר אחד, שמוצגות בדף הבית ובעמוד חבילות המוצרים.", Icon: IconPackages },
   sales: { title: "מכירה מהירה", create: "קישור מכירה חדש", edit: "עריכת קישור מכירה", description: "נהלו קישורים ישירים לרכישת מוצר בקופת Shopify.", Icon: IconBag },
   labels: { title: "תוויות מבצע", create: "תווית חדשה", edit: "עריכת תווית", description: "נהלו את התוויות שמופיעות לצד שמות המוצרים.", Icon: IconGrid },
   reviews: { title: "ביקורות למוצרים", create: "ביקורת חדשה", edit: "עריכת ביקורת", description: "בחרו מוצר כדי לצפות בביקורות שלו, להוסיף ביקורת או לאשר ביקורות מהאתר.", Icon: IconCheck },
@@ -380,7 +380,7 @@ function ToolList({ tab, store, catalog }: { tab: Exclude<Tab, "heroes" | "sets"
 
 function KitList({ kits, catalog }: { kits: AdminKit[]; catalog: ProductIndex }) {
   return <section className="admin-records" aria-labelledby="admin-kits-title">
-    <h2 id="admin-kits-title">ערכות שמורות <span>{kits.length}</span></h2>
+    <h2 id="admin-kits-title">חבילות שמורות <span>{kits.length}</span></h2>
     {kits.length ? <ul className="admin-panel admin-record-list">
       {kits.map((kit) => {
         const missing = kit.items.some(([id]) => !catalog.has(id));
@@ -393,7 +393,7 @@ function KitList({ kits, catalog }: { kits: AdminKit[]; catalog: ProductIndex })
           status: missing ? "מוצר חסר בקטלוג" : live ? "מוצג בדף הבית" : kit.active ? "ממתין לסנכרון" : "טיוטה",
         }} />;
       })}
-    </ul> : <p className="admin-panel admin-empty">עדיין אין ערכות. ערכה שתיצרו תופיע בדף הבית תחת ״ערכות עבודה״.</p>}
+    </ul> : <p className="admin-panel admin-empty">עדיין אין חבילות. חבילה שתפרסמו תופיע בדף הבית ובעמוד חבילות המוצרים.</p>}
   </section>;
 }
 

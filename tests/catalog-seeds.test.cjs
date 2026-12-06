@@ -5,7 +5,7 @@ const { root, preparedCatalog } = require("./helpers/typescript-require.cjs");
 
 const { makeView, brandDirectory } = require("@/lib/catalog-view");
 const { catalogSelectors, selectSeed, seedProducts } = require("@/lib/catalog-seeds");
-const { homeSections, latestArrivals, budgetPicks } = require("@/lib/home-sections");
+const { homeSections, latestArrivals, budgetPicks, visibleProductBundles } = require("@/lib/home-sections");
 const { productRecommendations, setCartId, setCartProducts } = require("@/lib/product-sets");
 const { brandProducts } = require("@/lib/brands");
 const { productsUnder100 } = require("@/lib/under-100");
@@ -136,6 +136,18 @@ test("the home page renders the same from its seed for any budget picks and sett
   const sections = homeSections(view, settings, kits);
   assert.deepEqual(sections.kits.map((kit) => kit.id).filter((id) => id.startsWith("k")), ["k1"]);
   assert.ok(sections.deals.length > 0);
+});
+
+test("the product bundles page seeds the display product, cart product and all bundle items", { skip }, () => {
+  const { kits, published, view } = store();
+  const [linked, missing] = kits;
+  const ready = { ...linked, id: "cart-ready", bundleProductId: undefined, cartProductId: published[0].cartProductId };
+  const visible = visibleProductBundles(view.product, [ready, linked, missing]);
+  assert.deepEqual(visible.map(kit => kit.id), [ready.id, linked.id]);
+  const { view: seeded } = seedView(catalogSelectors.productBundles(visible));
+  for (const id of [...ready.items.map(([id]) => id), ready.cartProductId, linked.bundleProductId]) {
+    assert.ok(seeded.product(id), id);
+  }
 });
 
 test("the under-100, offers and business pages render the same from their seeds", { skip }, () => {

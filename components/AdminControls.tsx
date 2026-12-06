@@ -219,10 +219,11 @@ function searchText(value: string) {
   return value.normalize("NFKC").toLowerCase().replace(/[\p{M}'"׳״]/gu, "").replace(/[-–—־]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
-export function AdminProductField({ initialId = "", initialVariant, variants = false, label = "מוצר", name = "productId", showSummary = true, children, onSelection }: {
+export function AdminProductField({ initialId = "", initialVariant, variants = false, label = "מוצר", name = "productId", showSummary = true, children, onSelection, unavailableReason }: {
   initialId?: string; initialVariant?: string; variants?: boolean; label?: string;
   name?: string; showSummary?: boolean; children?: (product: Product | undefined) => ReactNode;
   onSelection?: (id: string) => void;
+  unavailableReason?: (item: Product) => string | undefined;
 }) {
   const { products, product } = useCatalog();
   const [search, setSearch] = useState(() => product(initialId)?.name ?? "");
@@ -234,6 +235,7 @@ export function AdminProductField({ initialId = "", initialVariant, variants = f
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const current = product(selected);
+  const currentUnavailable = current && unavailableReason?.(current);
   const catalog = useMemo(() => open ? products.map((item) => ({
     item, name: searchText(item.name), keywords: searchText(`${item.name} ${item.id} ${item.brand ?? ""}`),
     skus: [...new Set([item.sku, ...(item.choices ?? []).map((choice) => choice.sku)])].flatMap((sku) => sku ? [searchText(sku)] : []),
@@ -249,12 +251,13 @@ export function AdminProductField({ initialId = "", initialVariant, variants = f
     }).sort((a, b) => a.rank - b.rank).slice(0, 8).map(({ item }) => item);
   }, [catalog, query]);
   useEffect(() => {
-    input.current?.setCustomValidity(!current && search.trim() ? "בחרו מוצר מתוך תוצאות החיפוש." : "");
-  }, [current, search]);
+    input.current?.setCustomValidity(currentUnavailable || (!current && search.trim() ? "בחרו מוצר מתוך תוצאות החיפוש." : ""));
+  }, [current, currentUnavailable, search]);
   useEffect(() => {
     if (highlight > 0) list.current?.children[highlight]?.scrollIntoView({ block: "nearest" });
   }, [highlight]);
   const choose = (item: Product) => {
+    if (unavailableReason?.(item)) return;
     setSelected(item.id);
     onSelection?.(item.id);
     setSearch(item.name);
@@ -269,6 +272,7 @@ export function AdminProductField({ initialId = "", initialVariant, variants = f
           <span aria-hidden="true"><IconSearch size={16} /></span>
           <input ref={input} type="text" role="combobox" aria-autocomplete="list" aria-expanded={open && matches.length > 0}
             aria-controls={open && matches.length ? listId : undefined} aria-activedescendant={open && matches[highlight] ? `${listId}-${highlight}` : undefined}
+            aria-invalid={!!currentUnavailable || undefined} aria-describedby={currentUnavailable ? `${listId}-unavailable` : undefined}
             placeholder="הקלידו שם מוצר או מק״ט" autoComplete="off" required value={search}
             onFocus={(event) => { if (current) event.currentTarget.select(); setOpen(true); setHighlight(0); }}
             onBlur={() => setOpen(false)}
@@ -287,10 +291,15 @@ export function AdminProductField({ initialId = "", initialVariant, variants = f
         </span></label>
         <input type="hidden" name={name} value={current?.id ?? ""} />
         {open && (matches.length ? <ul className="admin-product-suggestions" id={listId} role="listbox" aria-label="מוצרים תואמים" ref={list}>
-          {matches.map((item, index) => <li key={item.id} id={`${listId}-${index}`} role="option" aria-selected={index === highlight}
-            onPointerDown={(event) => event.preventDefault()} onClick={() => choose(item)}>
-            <AdminProductSummary item={item} />
-          </li>)}
+          {matches.map((item, index) => {
+            const reason = unavailableReason?.(item);
+            return <li key={item.id} id={`${listId}-${index}`} role="option" aria-selected={index === highlight && !reason}
+              aria-disabled={!!reason || undefined} data-highlighted={index === highlight || undefined}
+              onPointerDown={(event) => event.preventDefault()} onClick={() => choose(item)}>
+              <AdminProductSummary item={item} />
+              {reason && <span className="admin-product-unavailable">{reason}</span>}
+            </li>;
+          })}
         </ul> : <div className="admin-product-suggestions" role="status">לא נמצאו מוצרים תואמים</div>)}
       </div>
       {variants && <label className="field admin-variant-field">צבע ומידה<select name="variantId" value={variant} required onChange={(event) => setVariant(event.target.value)}>
@@ -300,6 +309,9 @@ export function AdminProductField({ initialId = "", initialVariant, variants = f
       {showSummary && current && <div className="admin-selected-product">
         <AdminProductSummary item={current} />
       </div>}
+      {currentUnavailable && <small id={`${listId}-unavailable`} className="admin-product-unavailable" role="status">
+        {currentUnavailable}. בחרו מוצר זמין או הסירו את המוצר.
+      </small>}
     </div>
     {children?.(current)}
   </>;

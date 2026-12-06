@@ -1,4 +1,43 @@
 {
+  "helly-hansen": {
+    "source": "https://res.cloudinary.com/dwcyvdsyx/images/f_svg,q_auto/fl_sanitize/v1738824037/hellyhansen-logo/hellyhansen-logo.svg?_i=AA",
+    "page": "https://www.outline.co.il/",
+    "file": "/images/brands/helly-hansen.webp"
+  },
+  "scott": {
+    "source": "https://upload.wikimedia.org/wikipedia/commons/b/b0/Scott_Sports_logo.svg",
+    "page": "https://commons.wikimedia.org/wiki/File:Scott_Sports_logo.svg",
+    "note": "Artwork credited to SCOTT Sports SA. The Israeli distributor's SCOTT running range is at https://redback.co.il/scott-2/.",
+    "file": "/images/brands/scott.webp"
+  },
+  "smartfeet": {
+    "source": "https://business.worker.co.il/catalog2025/catalog2025.pdf",
+    "page": "https://business.worker.co.il/product_brand/smartfeet/",
+    "note": "First badge in the top row of the supplier's brand directory on PDF page 4. The supplier lists the Lisbon work shoe under SMARTFEET.",
+    "file": "/images/brands/smartfeet.webp"
+  },
+  "aussie-gear": {
+    "source": "https://cdn.shopify.com/s/files/1/0602/4226/4177/collections/AUSSIE_GEAR_LOGO_cfae5e9d-bc0c-4dc6-a70a-5ceb0380171e.jpg?v=1783435279",
+    "page": "https://treker.co.il/collections/aussie-gear",
+    "note": "Treker's Aussie Gear collection artwork. Redback identifies its AAG Anglesea boots as Aussie Gear at https://redback.co.il/redback-outlet-up-to-50off/aag-anglesea-boots/.",
+    "file": "/images/brands/aussie-gear.webp"
+  },
+  "karrimor": {
+    "source": "https://redback.co.il/wp-content/uploads/2023/02/KARRIMOR-5.jpg",
+    "page": "https://redback.co.il/wp-json/wc/store/v1/products/categories?per_page=100",
+    "note": "Cropped the Karrimor wordmark from the Israeli distributor's hiking footwear category banner.",
+    "file": "/images/brands/karrimor.webp"
+  },
+  "bekina-boots": {
+    "source": "https://www.bekina-boots.com/media/p25nq3v1/logo.svg",
+    "page": "https://www.bekina-boots.com/en-gb/",
+    "file": "/images/brands/bekina-boots.webp"
+  },
+  "trezeta": {
+    "source": "https://www.larix.com.pl/wp-content/uploads/2023/06/TREZETA-black.svg",
+    "page": "https://www.larix.com.pl/en/our-brands/trezeta/",
+    "file": "/images/brands/trezeta.webp"
+  },
   "carhartt": {
     "source": "https://www.worker.co.il/cdn/shop/files/CARHARTT_LOGO.svg?v=1766057071",
     "file": "/images/brands/carhartt.svg"

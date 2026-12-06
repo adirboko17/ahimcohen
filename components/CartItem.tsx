@@ -132,7 +132,7 @@ export function CartItem({ line, product, disabled = false, unitNumber }: { line
           {set ? <div className="cart-set-title"><b>סט מוצרים</b><small>{set.productIds.length} פריטים בסט</small></div>
             : pack ? <div className="cart-pack-title"><b>{product.name}</b><small>{pack.reduce((sum, unit) => sum + unit.quantity, 0)} {kit ? "פריטים בכל ערכה" : "יחידות בכל מארז"}</small></div>
             : <span>{unitNumber ? `יחידה ${unitNumber}` : product.name}</span>}
-          {!unitNumber && <strong aria-live="polite">{cartQuote.error ? "המחיר לא זמין" : <>{regular > total && <s className="muted cart-item-was">{fmt(regular)}</s>}<span className="cart-item-price">{fmt(total)}</span>{cartQuote.pending && <small className="price-estimate-label">משוער</small>}</>}</strong>}
+          {!unitNumber && <strong aria-live="polite" aria-busy={cartQuote.pending || undefined}>{cartQuote.error ? "המחיר לא זמין" : <>{regular > total && <s className="muted cart-item-was">{fmt(regular)}</s>}<span className="cart-item-price" data-estimated={cartQuote.pending || undefined}>{fmt(total)}</span></>}</strong>}
         </div>
         {set ? <CartSetParts product={product} variantId={editing ? editVariant : savedVariant} editing={editing} disabled={disabled} onVariant={setEditVariant} />
           : pack ? <CartPackParts units={pack} sources={sources} kit={kit} />
