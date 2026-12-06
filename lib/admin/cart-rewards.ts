@@ -13,9 +13,6 @@ import { changeAdminStore, readAdminStore } from "./storage";
 
 const rewardTag = "ahim-cart-reward";
 const promotionTag = "ahim-admin-promotion";
-const eligibleHandle = "ahim-cart-reward-eligible";
-// Shopify updates collection membership and product tags asynchronously.
-const giftIndexDelayMs = 60_000;
 const rowId = /^[A-Za-z0-9-]{1,40}$/;
 const money = /^\d{1,6}(?:\.\d{1,2})?$/;
 
@@ -115,34 +112,8 @@ async function managedRewardDiscounts() {
   }
 }
 
-async function giftEligibility() {
-  const { collectionByIdentifier } = await adminGraphQL<{ collectionByIdentifier: { id: string } | null }>(
-    `query CartRewardEligibility($identifier: CollectionIdentifierInput!) { collectionByIdentifier(identifier: $identifier) { id } }`,
-    { identifier: { handle: eligibleHandle } });
-  if (collectionByIdentifier) return collectionByIdentifier.id;
-  const { collectionCreate } = await adminGraphQL<{ collectionCreate: Result & { collection: { id: string } | null } }>(
-    `mutation CreateCartRewardEligibility($collection: CollectionCreateInput!) {
-      collectionCreate(collection: $collection) { collection { id } userErrors { message } }
-    }`, { collection: {
-      handle: eligibleHandle,
-      title: "זכאות למתנה בקנייה",
-      sources: [{ source: {
-        title: "פריטים שנספרים לסכום הסל",
-        targetType: "PRODUCTS",
-        inclusion: { matchType: "ALL", conditions: [
-          { productStatus: { relation: "EQUALS", values: ["ACTIVE", "UNLISTED"], matchType: "ANY" } },
-          { productTag: { relation: "NOT_TAGGED_WITH", values: [CART_GIFT_PRODUCT_TAG], matchType: "ANY" } },
-        ] },
-      } }],
-    } });
-  check(collectionCreate);
-  if (!collectionCreate.collection) throw new Error("Shopify did not create the cart gift eligibility collection");
-  return collectionCreate.collection.id;
-}
-
 const mutations = {
   order: ["discountCodeBasicCreate", "basicCodeDiscount", "DiscountCodeBasicInput"],
-  gift: ["discountAutomaticBxgyCreate", "automaticBxgyDiscount", "DiscountAutomaticBxgyInput"],
   shipping: ["discountAutomaticFreeShippingCreate", "freeShippingAutomaticDiscount", "DiscountAutomaticFreeShippingInput"],
 } as const;
 
@@ -170,10 +141,10 @@ const everything: Combination = { productDiscounts: true, orderDiscounts: true, 
 
 type Desired = { tier: { id: string; discountId?: string; signature?: string }; signature: string; create: () => Promise<string> };
 
-function desiredDiscounts(rewards: CartRewards, collectionId: string | null): Desired[] {
-  const base = (title: string, delay = 0) => ({
+function desiredDiscounts(rewards: CartRewards): Desired[] {
+  const base = (title: string) => ({
     title, tags: [rewardTag], context: { all: "ALL" }, combinesWith: everything,
-    startsAt: new Date(Date.now() + delay).toISOString(),
+    startsAt: new Date().toISOString(),
   });
   const { unit, tiers } = rewards.discounts;
   const discounts = rewards.discounts.active ? tiers.map((tier): Desired => {
@@ -188,22 +159,15 @@ function desiredDiscounts(rewards: CartRewards, collectionId: string | null): De
       });
     } };
   }) : [];
-  const gifts = rewards.gifts.active ? rewards.gifts.tiers.map((gift): Desired => {
-    if (gift.kind === "shipping") {
-      const title = `${gift.title} בקנייה מעל ${shekels(gift.threshold)} ₪`;
-      return { tier: gift, signature: JSON.stringify(["shipping", gift.threshold, title]), create: () => createDiscount("shipping", {
-        ...base(title), destination: { all: true }, appliesOnOneTimePurchase: true,
-        minimumRequirement: { subtotal: { greaterThanOrEqualToSubtotal: gift.threshold.toFixed(2) } },
-      }) };
-    }
-    const title = `${gift.title} מתנה בקנייה מעל ${shekels(gift.threshold)} ₪`;
-    return { tier: gift, signature: JSON.stringify(["gift", gift.threshold, gift.shopifyProductId, title, collectionId]), create: () => createDiscount("gift", {
-      ...base(title, giftIndexDelayMs), usesPerOrderLimit: "1",
-      customerBuys: { value: { amount: gift.threshold.toFixed(2) }, items: { collections: { add: [collectionId] } } },
-      customerGets: { value: { discountOnQuantity: { quantity: "1", effect: { percentage: 1 } } }, items: { products: { productsToAdd: [gift.shopifyProductId] } } },
-    }) };
-  }) : [];
-  return [...discounts, ...gifts];
+  const shipping = rewards.gifts.active && rewards.gifts.tiers.find(gift => gift.kind === "shipping");
+  if (shipping) {
+    const title = `${shipping.title} בקנייה מעל ${shekels(shipping.threshold)} ₪`;
+    discounts.push({ tier: shipping, signature: JSON.stringify(["shipping", shipping.threshold, title]), create: () => createDiscount("shipping", {
+      ...base(title), destination: { all: true }, appliesOnOneTimePurchase: true,
+      minimumRequirement: { subtotal: { greaterThanOrEqualToSubtotal: shipping.threshold.toFixed(2) } },
+    }) });
+  }
+  return discounts;
 }
 
 /** Coupons combine with the cart discount only when the admin allows it. Automatic sale prices always do. */
@@ -260,10 +224,9 @@ export async function saveCartRewards(form: FormData) {
     const previous = store.cartRewards ?? emptyCartRewards();
     const giftProducts = next.gifts.active ? next.gifts.tiers.flatMap(gift => gift.shopifyProductId ? [gift.shopifyProductId] : []) : [];
     await syncTaggedProducts(CART_GIFT_PRODUCT_TAG, [...new Set(giftProducts)]);
-    const collectionId = giftProducts.length ? await giftEligibility() : null;
     const existing = new Set((await managedRewardDiscounts()).map(node => node.id));
     const savedTiers = new Map([...previous.discounts.tiers, ...previous.gifts.tiers].map(tier => [tier.id, tier]));
-    for (const desired of desiredDiscounts(next, collectionId)) {
+    for (const desired of desiredDiscounts(next)) {
       const saved = savedTiers.get(desired.tier.id);
       if (saved?.discountId && existing.has(saved.discountId) && saved.signature === desired.signature) {
         Object.assign(desired.tier, { discountId: saved.discountId }, "code" in saved ? { code: saved.code } : {});

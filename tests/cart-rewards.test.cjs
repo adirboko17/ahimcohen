@@ -20,6 +20,44 @@ const rewards = load("lib/cart-rewards.ts");
 const { cartQuote } = load("lib/cart-quote.ts");
 const money = (amount) => ({ amount: String(amount), currencyCode: "ILS" });
 
+test("saving and resaving two product gift tiers retires the old automatic rule without creating discounts", async () => {
+  const products = ["tee", "hat"].map(id => ({ id, shopifyProductId: "product-" + id, choices: [{ available: true }] }));
+  const store = { cartRewards: rewards.emptyCartRewards() };
+  store.cartRewards.gifts = { active: true, tiers: [{ id: "tee", kind: "product", productId: "tee", threshold: 299, discountId: "old-gift" }] };
+  const retired = [];
+  const tags = [];
+  const api = load("lib/admin/cart-rewards.ts", {
+    "server-only": {}, "@/lib/cart-rewards": rewards,
+    "./storage": { changeAdminStore: fn => fn(store) },
+    "@/lib/shopify/load-catalog": { loadShopCatalog: async () => ({ products }) },
+    "./promotion-eligibility": { syncTaggedProducts: async (_tag, ids) => tags.push(ids) },
+    "@/lib/shopify/admin-bundles": { adminGraphQL: async (query, variables) => {
+      if (query.includes("query CartRewardDiscounts") || query.includes("query PromotionCombinations")) {
+        const nodes = !retired.length && query.includes("query CartRewardDiscounts")
+          ? [{ id: "old-gift", discount: { __typename: "DiscountAutomaticBxgy", status: "ACTIVE", tags: ["ahim-cart-reward"] } }] : [];
+        return { discountNodes: { nodes, pageInfo: { hasNextPage: false } } };
+      }
+      assert.ok(query.includes("discountAutomaticDeactivate"), "unexpected discount operation");
+      retired.push(variables.id);
+      return { result: { userErrors: [] } };
+    } },
+  });
+  const form = new FormData();
+  form.set("giftsActive", "on");
+  for (const [id, minimum] of [["tee", "299"], ["hat", "499"]]) {
+    form.append("giftRow", id);
+    form.set("giftProduct:" + id, id);
+    form.set("giftThreshold:" + id, minimum);
+    form.set("giftTitle:" + id, id);
+  }
+  await api.saveCartRewards(form);
+  await api.saveCartRewards(form);
+  assert.deepEqual(retired, ["old-gift"]);
+  assert.deepEqual(tags, [["product-tee", "product-hat"], ["product-tee", "product-hat"]]);
+  assert.deepEqual(store.cartRewards.gifts.tiers.map(t => [t.productId, t.threshold, t.discountId]), [["tee", 299, undefined], ["hat", 499, undefined]]);
+  assert.deepEqual([...rewards.eligibleGiftIds(rewards.publicCartRewards(store.cartRewards), 499)], ["tee", "hat"]);
+});
+
 const program = {
   discounts: { active: true, unit: "fixed", combineWithCoupons: false, tiers: [
     { id: "a", threshold: 299, amount: 30 }, { id: "b", threshold: 499, amount: 60 },

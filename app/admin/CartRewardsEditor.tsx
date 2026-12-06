@@ -93,7 +93,7 @@ export function CartRewardsEditor({ rewards }: { rewards: CartRewards }) {
         onClick={() => setGifts(rows => [...rows, { id: crypto.randomUUID(), threshold: "", kind: hasShipping ? "product" : "shipping", productId: "", title: hasShipping ? "" : "משלוח חינם" }])}>
         <IconPlus size={16} />הוספת מדרגת מתנה
       </button>}
-      <p className="admin-hint">מתנות ומשלוח חינם מתפרסמים כהטבות אוטומטיות ב־Shopify. מתנה חדשה מתחילה לפעול בקופה כדקה אחרי השמירה.</p>
+      <p className="admin-hint">מוצרי מתנה ניתנים דרך סל האתר ומשתלבים עם הנחות על המוצרים שנרכשו. אפשר להוסיף מדרגות מתנה בלי לנצל מקומות במכסת ההנחות האוטומטיות של Shopify. מדרגת משלוח חינם משתמשת במקום אחד.</p>
     </fieldset>
   </AdminForm>;
 }
