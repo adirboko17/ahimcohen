@@ -157,6 +157,10 @@ export function Header() {
                 onFocus={() => setMega(null)} onMouseEnter={() => setMega(null)} onClick={() => setMega(null)}>
                 <span>מבצעים</span>
               </Link>
+              <Link href="/product-bundles" className="nav-link" aria-current={path === "/product-bundles" ? "page" : undefined}
+                onFocus={() => setMega(null)} onMouseEnter={() => setMega(null)} onClick={() => setMega(null)}>
+                חבילות מוצרים
+              </Link>
               <span className="nav-key-help" id="category-key-help">לחצו על חץ למטה למעבר לתתי הקטגוריות.</span>
               {categories.filter((c) => c.id !== "redback").map((c) => (
                 <Link

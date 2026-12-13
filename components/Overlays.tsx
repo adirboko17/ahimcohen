@@ -24,9 +24,9 @@ import { CheckoutButton } from "./CheckoutButton";
 import { useStoreDialog } from "@/lib/use-store-dialog";
 import { AccountLink } from "./AccountLink";
 
-function OffersMenuLabel() {
+function MenuLinkLabel({ label, loading }: { label: string; loading: string }) {
   const { pending } = useLinkStatus();
-  return <span aria-live="polite">{pending ? "פותח את המבצעים…" : "מבצעים"}</span>;
+  return <span aria-live="polite">{pending ? loading : label}</span>;
 }
 
 export function Overlays() {
@@ -159,7 +159,11 @@ export function Overlays() {
               <nav className="menu-categories" aria-label="קטגוריות מוצרים">
                 <Link href="/offers" className="menu-link offers-nav-link" aria-current={path === "/offers" ? "page" : undefined}
                   onNavigate={path === "/offers" ? closeAll : undefined}>
-                  <OffersMenuLabel /><IconFwd />
+                  <MenuLinkLabel label="מבצעים" loading="פותח את המבצעים…" /><IconFwd />
+                </Link>
+                <Link href="/product-bundles" className="menu-link menu-category" aria-current={path === "/product-bundles" ? "page" : undefined}
+                  onNavigate={path === "/product-bundles" ? closeAll : undefined}>
+                  <MenuLinkLabel label="חבילות מוצרים" loading="פותח את החבילות…" /><IconFwd />
                 </Link>
                 {categories.filter((c) => c.id !== "redback").map((c) => (
                   <button key={c.id} className="menu-link menu-category" onClick={() => s.setMenuCat(c.id)}>

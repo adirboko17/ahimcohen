@@ -138,7 +138,11 @@ img { max-width: 100%; }
   background: none; border: 0; padding: 0; white-space: nowrap;
   box-shadow: inset 0 -3px 0 transparent; display: flex; align-items: center; font-weight: 600; font-size: 15px;
 }
-.nav-link.on { box-shadow: inset 0 -3px 0 #111; }
+.nav-link.on, .nav-link:not(.offers-nav-link):is(:hover, [aria-current="page"]) { box-shadow: inset 0 -3px 0 #111; }
+@media (min-width: 768px) and (max-width: 1023px) {
+  .main-nav { gap: clamp(9px, 5vw - 30px, 20px); padding-inline: 12px; }
+  .nav-link { font-size: 14px; }
+}
 .nav-link.offers-nav-link { flex: none; }
 .nav-link.offers-nav-link > span {
   display: inline-flex; align-items: center; min-height: 28px; padding-inline: 12px;
@@ -1829,6 +1833,7 @@ body:has(.business-page) .site-footer { margin-top: 48px; }
 .menu .menu-link.offers-nav-link:hover { background: #ffe458; }
 .menu .menu-link.offers-nav-link[aria-current="page"] { box-shadow: inset 0 -3px var(--ink); }
 .menu-categories { display: flex; flex-direction: column; }
+.menu-category[aria-current="page"] > span { box-shadow: inset 0 -2px var(--yellow); }
 .menu .menu-category { gap: 16px; min-height: 54px; height: auto; padding: 10px 0; font-size: 19px; line-height: 1.25; }
 .menu-arrow, .menu-subcategory > svg { flex-shrink: 0; color: var(--muted); }
 .menu-category, .menu-subcategory { transition: background-color .18s; }
