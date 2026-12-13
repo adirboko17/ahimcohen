@@ -10,7 +10,7 @@ import { changeQuantityUnitColor, quantitySelection, type QuantityUnit } from "@
 import { productSizeOptions } from "@/lib/sizes";
 import { useScrollLock, useStore } from "@/lib/store";
 import type { PackUnit } from "@/lib/types";
-import { IconCheck } from "./icons";
+import { IconCheck, IconFwd, IconPackages } from "./icons";
 import { ProductBrand } from "./ProductBrand";
 import { ProductImage } from "./ProductImage";
 import { QuantityUnitPicker } from "./QuantityUnitPicker";
@@ -63,7 +63,7 @@ export function ProductBundles({ bundles, carousel = false }: { bundles: Kit[]; 
     <div id={trackId} ref={track} className={carousel ? "kit-carousel" : "kit-grid"}
       role={carousel ? "region" : undefined} aria-roledescription={carousel ? "קרוסלה" : undefined}
       aria-label={carousel ? "חבילות מוצרים" : undefined} tabIndex={carousel && (edges.previous || edges.next) ? 0 : undefined}>
-      {bundles.map(kit => <BundleCard key={kit.id} kit={kit} product={product} onSelect={() => setSelectedId(kit.id)} />)}
+      {bundles.map(kit => <BundleCard key={kit.id} kit={kit} compact={carousel} product={product} onSelect={() => setSelectedId(kit.id)} />)}
     </div>
   );
   const cartProductId = selected?.cartProductId;
@@ -81,7 +81,11 @@ export function ProductBundles({ bundles, carousel = false }: { bundles: Kit[]; 
         </div>
       </div>
       {trackContent}
-    </section> : bundles.length > 0 ? trackContent : <p>אין כרגע חבילות מוצרים זמינות.</p>}
+    </section> : bundles.length > 0 ? trackContent : <div className="offers-empty">
+      <span className="offers-empty-icon"><IconPackages /></span>
+      <p>אין כרגע חבילות מוצרים זמינות.</p>
+      <Link className="text-link" href="/offers">לכל המבצעים</Link>
+    </div>}
     {selected?.kit && cartProductId && <KitOfferSheet key={selected.id} kit={selected} onClose={close}
       onAdd={units => { addMany([[cartProductId, 0, "", 1, units]], true); close(); }} />}
     {selected && !selected.kit && <KitSheet key={selected.id} kit={selected} onClose={close}
@@ -89,7 +93,9 @@ export function ProductBundles({ bundles, carousel = false }: { bundles: Kit[]; 
   </>;
 }
 
-function BundleCard({ kit, product, onSelect }: { kit: Kit; product: (id: string) => Product | undefined; onSelect: () => void }) {
+function BundleCard({ kit, compact, product, onSelect }: {
+  kit: Kit; compact: boolean; product: (id: string) => Product | undefined; onSelect: () => void;
+}) {
   const items = kit.items.flatMap(([id, quantity]) => {
     const item = product(id);
     return item ? [{ item, quantity }] : [];
@@ -99,32 +105,45 @@ function BundleCard({ kit, product, onSelect }: { kit: Kit; product: (id: string
   const regular = items.reduce((sum, { item, quantity }) => sum + item.price * quantity, 0);
   const total = pack?.price ?? kit.total ?? items.reduce((sum, { item, quantity }) => sum + priceFor(item, quantity), 0);
   const preview = items.slice(0, 3);
+  const count = items.reduce((sum, { quantity }) => sum + quantity, 0);
   const details = preview.map(({ item, quantity }) => (quantity > 1 ? `${quantity} × ` : "") + item.name).join(" · ");
   const href = pack ? `/p/${encodeURIComponent(pack.id)}` : (kit.items[0] && !kit.kit && kit.total !== undefined)
     ? `/p/${encodeURIComponent(kit.items[0][0])}?bundle=${encodeURIComponent(kit.id)}` : undefined;
+  const action = <>{pack ? "למארז" : "בחירת מידות"}{!compact && <IconFwd />}</>;
 
   return <article className="kit">
     <div className="kit-thumbs" data-single-image={!!packImage || undefined} data-preview-count={preview.length}>
       {packImage ? <div className="kit-th">
-        <ProductImage src={packImage} alt="" sizes="(max-width: 639px) 82vw, (max-width: 1023px) 50vw, 33vw" maxWidth={640} loading="lazy" />
+        <ProductImage src={packImage} alt="" sizes={compact ? "(max-width: 639px) 82vw, (max-width: 1023px) 50vw, 33vw" : "(max-width: 767px) 94vw, 60vw"} maxWidth={compact ? 640 : 960} />
       </div> : preview.map(({ item, quantity }) => <div key={item.id} className="kit-th">
-        {item.imgs?.[0] ? <ProductImage src={item.imgs[0]} alt=""
-          sizes="(max-width: 639px) 40vw, 220px" maxWidth={480} loading="lazy" />
+        {item.imgs?.[0] ? <ProductImage src={item.imgs[0]} alt={compact ? "" : item.name}
+          sizes={compact ? "(max-width: 639px) 40vw, 220px" : preview.length === 3 ? "(max-width: 767px) 31vw, 20vw" : "50vw"}
+          maxWidth={compact ? 480 : 800} />
           : <span className="k kit-image-placeholder">{phOf(item)}</span>}
-        {quantity > 1 && <span className="qty-tag">×{quantity}</span>}
+        {compact && quantity > 1 && <span className="qty-tag">×{quantity}</span>}
       </div>)}
     </div>
     <div className="kit-body">
-      <h3>{kit.name}</h3>
-      <p className="muted">{details}{items.length > preview.length && ` · ועוד ${items.length - preview.length} מוצרים`}</p>
+      {compact ? <>
+        <h3>{kit.name}</h3>
+        <p className="muted">{details}{items.length > preview.length && ` · ועוד ${items.length - preview.length} מוצרים`}</p>
+      </> : <>
+        <div className="kit-count"><IconPackages />{count === 1 ? "פריט אחד בחבילה" : `${count} פריטים בחבילה`}</div>
+        <h2 className="k">{kit.name}</h2>
+        <ul className="kit-contents">
+          {items.map(({ item, quantity }) => <li key={item.id}>
+            <bdi dir="ltr">{quantity}×</bdi><span>{item.name}</span>
+          </li>)}
+        </ul>
+      </>}
       <div className="kit-footer">
         <div className="kit-price">
           <strong><bdi>{fmt(total)}</bdi></strong>
           {regular > total && <s className="was"><bdi>{fmt(regular)}</bdi></s>}
-          {regular > total && <span className="save-tag y">חיסכון {fmt(regular - total)}</span>}
+          {regular > total && <span className="save-tag y">חיסכון <bdi>{fmt(regular - total)}</bdi></span>}
         </div>
-        {href ? <Link className="btn kit-cta" href={href}>{pack ? "למארז" : "בחירת מידות"}</Link>
-          : <button type="button" className="btn kit-cta" onClick={onSelect}>בחירת מידות</button>}
+        {href ? <Link className="btn kit-cta" href={href}>{action}</Link>
+          : <button type="button" className="btn kit-cta" onClick={onSelect}>{action}</button>}
       </div>
     </div>
   </article>;
