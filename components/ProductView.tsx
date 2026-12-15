@@ -266,7 +266,7 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
             {slides.map((sl, i) => (
               <button key={i} className={`g-thumb ${i === gi ? "on" : ""}`} onClick={() => setGal(i)}
                 aria-current={i === gi ? "true" : undefined} aria-label={sl.kind === "spec" ? "מפרט המוצר" : `תמונה ${i + 1} מתוך ${slides.length}`}>
-                {sl.kind === "img" && <ProductImage src={sl.src} sizes="80px" maxWidth={320} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", mixBlendMode: "multiply" }} />}
+                {sl.kind === "img" && <ProductImage src={sl.src} sizes="80px" maxWidth={320} alt="" />}
                 {sl.kind !== "img" && <span className="k" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, color: "var(--faint)" }}>{sl.kind === "spec" ? "מפרט" : sl.text}</span>}
               </button>
             ))}

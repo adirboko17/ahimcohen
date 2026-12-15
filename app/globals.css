@@ -1293,8 +1293,10 @@ select.plain, .plain {
 .g-thumb { position: relative; aspect-ratio: 1 / 1.1; border: 0; padding: 0; background: var(--paper); overflow: hidden; box-shadow: inset 0 0 0 2px transparent; }
 .g-thumb.on { box-shadow: inset 0 0 0 2px #111; }
 .g-main { position: relative; aspect-ratio: 1 / 1.1; background: var(--paper); overflow: hidden; }
-.g-main img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; mix-blend-mode: multiply; transition: transform .8s cubic-bezier(.2, .7, .2, 1); }
-.g-main:hover img { transform: scale(1.12); }
+.g-main > img, .g-thumb > img, .m-slide > img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; mix-blend-mode: multiply;
+}
 .spec-slide {
   position: absolute; inset: 0; padding: clamp(24px, 3vw, 44px); display: flex; flex-direction: column; justify-content: flex-end;
   background: #111; color: #fff; text-align: right;
@@ -1383,7 +1385,6 @@ select.plain, .plain {
 }
 .m-gal { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; }
 .m-slide { flex: 0 0 100%; scroll-snap-align: center; position: relative; aspect-ratio: 1 / 1.1; background: var(--paper); }
-.m-slide img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; mix-blend-mode: multiply; }
 .dots { position: absolute; bottom: 14px; right: 0; left: 0; display: flex; justify-content: center; gap: 5px; pointer-events: none; }
 .dots i { height: 3px; background: #111; display: block; }
 .back-fab { position: absolute; top: 12px; left: 12px; width: 42px; height: 42px; border: 0; background: #fff; font-size: 18px; }
