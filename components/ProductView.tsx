@@ -1,6 +1,6 @@
 "use client";
 
-import { ProductImage } from "./ProductImage";
+import { GalleryImage, ProductImage } from "./ProductImage";
 import { ProductBrand } from "./ProductBrand";
 
 import Link from "next/link";
@@ -266,7 +266,7 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
             {slides.map((sl, i) => (
               <button key={i} className={`g-thumb ${i === gi ? "on" : ""}`} onClick={() => setGal(i)}
                 aria-current={i === gi ? "true" : undefined} aria-label={sl.kind === "spec" ? "מפרט המוצר" : `תמונה ${i + 1} מתוך ${slides.length}`}>
-                {sl.kind === "img" && <ProductImage src={sl.src} sizes="80px" maxWidth={320} alt="" />}
+                {sl.kind === "img" && <GalleryImage src={sl.src} sizes="80px" maxWidth={320} alt="" />}
                 {sl.kind !== "img" && <span className="k" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, color: "var(--faint)" }}>{sl.kind === "spec" ? "מפרט" : sl.text}</span>}
               </button>
             ))}
@@ -295,7 +295,7 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
           >
             {slides.map((sl, i) => (
               <div className="m-slide" key={i}>
-                {sl.kind === "img" && <ProductImage src={sl.src} sizes="(max-width: 767px) 100vw, 50vw" maxWidth={1280} loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "auto"} alt={p.name} />}
+                {sl.kind === "img" && <GalleryImage src={sl.src} sizes="(max-width: 767px) 100vw, 50vw" maxWidth={1280} loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "auto"} alt={p.name} />}
                 {sl.kind === "ph" && <span className="k ph-xl" style={{ fontSize: 96 }}>{sl.text}</span>}
                 {sl.kind === "spec" && (
                   <div className="spec-slide" style={{ padding: 24 }}>
@@ -642,7 +642,7 @@ function DesktopThumbnails({ count, selected, onSelect, children }: {
 function GalleryFrame({ slide, name, deal, was, price }: { slide: { kind: string; src?: string; text?: string; rows?: { k: string; v: string }[] }; name: string; deal?: [number, number]; was?: number; price: number }) {
   return (
     <div className="g-main">
-      {slide.kind === "img" && <ProductImage src={slide.src} sizes="(max-width: 767px) 100vw, 50vw" maxWidth={1280} fetchPriority="high" alt={name} />}
+      {slide.kind === "img" && <GalleryImage src={slide.src} sizes="(max-width: 767px) 100vw, 50vw" maxWidth={1280} fetchPriority="high" alt={name} />}
       {slide.kind === "ph" && <span className="k ph-xl">{slide.text}</span>}
       {slide.kind === "spec" && (
         <div className="spec-slide">
