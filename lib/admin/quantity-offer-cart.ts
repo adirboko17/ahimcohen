@@ -1,5 +1,5 @@
 import "server-only";
-import { colorLabel, type VariantChoice } from "@/lib/catalog";
+import { colorLabel, type Product, type VariantChoice } from "@/lib/catalog";
 import { sizeLabel } from "@/lib/sizes";
 import { kitCartProductId, kitComposition, kitRevision } from "@/lib/kits";
 import { quantityOffer } from "@/lib/quantity-offers";
@@ -10,14 +10,37 @@ import { activeManagedBundleTiers, bundleCartProductId, quantityOfferMappingKey,
 import { bundleRevision, readBundleMappings } from "./bundle-mapping";
 import { readAdminStore } from "./storage";
 
-function variantDescription({ id, color, size, sku, optionsLabel }: VariantChoice) {
+function variantDescription({ id, color, size, sku, optionsLabel }: VariantChoice, fallback = id) {
   const shownSize = sizeLabel(size);
   // Shopify joins line properties with "·", so each value uses commas only.
   const details = optionsLabel ? optionsLabel.split(/\s*·\s*/) : [
     color && `צבע ${colorLabel(color)}`,
     shownSize && (shownSize === "מידה אחת" ? shownSize : `מידה ${shownSize}`),
   ];
-  return [...details, sku && `מק״ט ${sku}`].filter(Boolean).join(", ") || id;
+  return [...details, sku && `מק״ט ${sku}`].filter(Boolean).join(", ") || fallback;
+}
+
+function kitItemDescription(name: string, choice: VariantChoice, count: number) {
+  const details = [`${count} יח׳`, variantDescription(choice, "")].filter(Boolean).join(", ");
+  // Leave room for the selected options in Shopify cart.ts's 200-character value.
+  const maxName = Math.max(1, 200 - details.length - " – ".length);
+  const title = name.length > maxName ? name.slice(0, maxName - 1).trimEnd() + "…" : name;
+  return `${title} – ${details}`;
+}
+
+// Both Shopify order emails pair _kit_photo_N with הרכב חבילה N. Keep the
+// store CDN prefix in the templates so the order never contains a full image URL.
+function kitPhoto(product: Product, choice: VariantChoice) {
+  const candidates = [
+    choice.image,
+    product.colorGalleries?.[choice.color]?.[0],
+    choice.color && product.choices?.find(item => item.color === choice.color && item.image)?.image,
+    product.imgs?.[0],
+  ];
+  for (const url of candidates) {
+    const file = url?.match(/^https:\/\/cdn\.shopify\.com\/s\/files\/1\/0863\/4017\/4130\/files\/([\w.%-]+(?:\?v=\d+)?)$/)?.[1];
+    if (file && file.length <= 200) return file;
+  }
 }
 
 export async function quantityOfferCartResolver() {
@@ -43,11 +66,16 @@ export async function quantityOfferCartResolver() {
     if (kit) {
       const parts = kit.offer?.variantId === merchandiseId ? kitComposition(kit.items, (id) => products.get(id), units) : undefined;
       if (!parts) return;
+      const attributes = parts.map(({ product, choice, quantity: count }, index) => ({
+        key: `הרכב חבילה ${index + 1}`, value: kitItemDescription(product.name, choice, count),
+      }));
+      parts.forEach(({ product, choice }, index) => {
+        const photo = kitPhoto(product, choice);
+        if (photo) attributes.push({ key: `_kit_photo_${index + 1}`, value: photo });
+      });
       return {
         merchandiseId, quantity, configurationKey: JSON.stringify(parts.map(({ choice, quantity: count }) => [choice.id, count])),
-        attributes: parts.map(({ product, choice, quantity: count }, index) => ({
-          key: `פריט ${index + 1}`, value: `${count} × ${product.name} – ${variantDescription(choice)}`,
-        })),
+        attributes,
       };
     }
     const pack = packs.get(pid);

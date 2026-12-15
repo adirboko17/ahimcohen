@@ -147,15 +147,63 @@ test("mixed pack compositions are separate Shopify lines even when they share a 
   assert.deepEqual(calls[1].lines.map(({ attributes }) => attributes[0].value), ["blue-m, white-l", "blue-m, black-xl"]);
 });
 
+function load(file, imports = {}) {
+  const code = ts.transpileModule(readFileSync(resolve(__dirname, "../lib", file + ".ts"), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const loaded = { exports: {} };
+  new Function("require", "module", "exports", code)((name) => imports[name] ?? require(name), loaded, loaded.exports);
+  return loaded.exports;
+}
+
+test("kit checkout groups identical selections in kit order and reports quantities per kit to both emails", async () => {
+  const kits = load("kits");
+  const id = n => "gid://shopify/ProductVariant/" + n;
+  const cdn = "https://cdn.shopify.com/s/files/1/0863/4017/4130/files/";
+  const products = [
+    { id: "hat", name: "כובע", imgs: [cdn + "hat.jpg?v=3"], choices: [{ id: id(2), color: "", size: "OS", available: true }] },
+    { id: "shirt", name: "חולצה", imgs: [cdn + "main.jpg"], choices: [
+      { id: id(9), color: "שחור", size: "L", sku: "SH-9", available: true, image: cdn + "black.jpg?v=1" },
+      { id: id(1), color: "לבן", size: "M", available: true },
+      { id: id(4), color: "לבן", size: "L", available: true, image: cdn + "white.png?v=2" },
+    ] },
+  ];
+  const kit = { id: "team", items: [["shirt", 3], ["hat", 1]], total: 99, active: true };
+  kit.offer = { variantId: id(77), revision: kits.kitRevision(kit) };
+  const { quantityOfferCartResolver } = load("admin/quantity-offer-cart", {
+    "server-only": {}, "@/lib/catalog": { colorLabel: String }, "@/lib/sizes": load("sizes"),
+    "@/lib/quantity-offers": load("quantity-offers"), "@/lib/kits": kits, "./models": load("admin/models"),
+    "./bundle-mapping": { readBundleMappings: async () => [] },
+    "./storage": { readAdminStore: async () => ({ kits: [kit], bundles: [], hiddenQuantityOffers: [], offers: [] }) },
+    "@/lib/shopify/load-catalog": { loadShopCatalog: async () => ({ products }) },
+  });
+  const resolveKit = await quantityOfferCartResolver();
+  const units = [9, 2, 1, 9].map(n => ({ variantId: id(n), quantity: 1 }));
+  const line = { pid: "kit-cart-team", variantId: id(77), qty: 1, packUnits: units };
+  const money = { amount: "198", currencyCode: "ILS" };
+  const { checkout, calls } = harness(false, { lines: [{ merchandiseId: id(77), quantity: 2, subtotal: money, total: money }] }, [], resolveKit);
+  assert.equal((await checkout([line, { ...line, packUnits: [...units].reverse() }], 198)).ok, true);
+  assert.equal(calls[0].lines.length, 1);
+  assert.equal(calls[0].lines[0].quantity, 2);
+  assert.deepEqual(calls[0].lines[0].attributes, [
+    { key: "הרכב חבילה 1", value: "חולצה – 2 יח׳, צבע שחור, מידה L, מק״ט SH-9" },
+    { key: "הרכב חבילה 2", value: "חולצה – 1 יח׳, צבע לבן, מידה M" },
+    { key: "הרכב חבילה 3", value: "כובע – 1 יח׳, מידה אחת" },
+    { key: "_kit_photo_1", value: "black.jpg?v=1" },
+    { key: "_kit_photo_2", value: "white.png?v=2" },
+    { key: "_kit_photo_3", value: "hat.jpg?v=3" },
+  ]);
+  products[1].choices[0].image = "https://example.org/black.jpg";
+  products[1].imgs = [];
+  const missing = resolveKit(line.pid, line.variantId, 1, units).attributes;
+  assert.equal(missing.some(field => field.key === "_kit_photo_1"), false);
+  assert.equal(missing.find(field => field.key === "_kit_photo_2").value, "white.png?v=2");
+  products[1].name = "חולצה ".repeat(50);
+  const first = resolveKit(line.pid, line.variantId, 1, units).attributes[0].value;
+  assert.ok(first.length <= 200 && first.endsWith("… – 2 יח׳, צבע שחור, מידה L, מק״ט SH-9"));
+});
+
 test("a mixed bundle keeps its fixed price and sends the validated unit choices to Shopify", async () => {
-  const load = (file, imports = {}) => {
-    const code = ts.transpileModule(readFileSync(resolve(__dirname, "../lib", file + ".ts"), "utf8"), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-    }).outputText;
-    const loaded = { exports: {} };
-    new Function("require", "module", "exports", code)((name) => imports[name] ?? require(name), loaded, loaded.exports);
-    return loaded.exports;
-  };
   const choices = [
     { id: "gray-s", color: "אפור", size: "S", available: true },
     { id: "black-l", color: "שחור", size: "L", available: true, optionsLabel: "צבע שחור · מידה L · בד כותנה" },

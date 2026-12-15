@@ -60,5 +60,11 @@ export function kitComposition(items: [string, number][], product: (id: string) 
     perProduct.set(owner.product.id, (perProduct.get(owner.product.id) ?? 0) + unit.quantity);
   }
   if (perProduct.size !== items.length || items.some(([id, quantity]) => perProduct.get(id) !== quantity)) return;
-  return [...amounts].sort(([a], [b]) => a.localeCompare(b)).map(([variantId, quantity]) => ({ ...owners.get(variantId)!, quantity }));
+  // Preserve the kit's product order and the catalog's variant order across repeated selections.
+  const parts: KitPart[] = [];
+  for (const [id, owner] of owners) {
+    const quantity = amounts.get(id);
+    if (quantity) parts.push({ ...owner, quantity });
+  }
+  return parts;
 }
