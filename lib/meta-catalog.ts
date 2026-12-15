@@ -1,0 +1,56 @@
+import { createHash } from "node:crypto";
+import { canonicalBrandName } from "./brands";
+import { productSubcategories, type Category, type Product } from "./catalog";
+import { storefrontProductPath, storefrontUrl } from "./storefront-seo";
+
+// One stable, whole-word filter per category, even when names overlap or
+// products belong to several departments. Meta custom labels allow 100 chars.
+export function metaCategoryCode(parent: string, sub = "") {
+  return "hc" + createHash("sha256").update(JSON.stringify([parent, sub])).digest("hex").slice(0, 8);
+}
+
+function field(value: string) {
+  const text = value.replace(/[\u0000-\u001f]+/g, " ").trim();
+  return /[",]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function label(names: string[]) {
+  return [...new Set(names)].join(" / ").slice(0, 100);
+}
+
+export function metaCatalogCsv({ products, categories }: { products: Product[]; categories: Category[] }) {
+  const rows = ["id,title,description,availability,condition,price,link,image_link,brand,product_type,custom_label_0,custom_label_1,custom_label_2"];
+  const seen = new Set<string>();
+  for (const product of products) {
+    const id = product.shopifyProductId?.match(/^gid:\/\/shopify\/Product\/(\d+)$/)?.[1];
+    if (!id || seen.has(id) || product.bundleSourceId || /^ahim-(kit|bundle)-/.test(product.id)) continue;
+
+    const paths = categories.flatMap(category => {
+      if (!(product.cats ?? [product.cat]).includes(category.id)) return [];
+      const assigned = productSubcategories(product, category.id);
+      return [{ category, subs: category.subs.filter(sub => assigned.includes(sub)) }];
+    });
+    if (!paths.length) continue;
+
+    // Match the default product page, with a single catalog card per product.
+    const available = product.choices?.filter(v => v.available && v.price > 0) ?? [];
+    const selected = available.find(v => v.color === product.colors[0]) ?? available[0];
+    const price = selected?.price ?? product.price;
+    const photo = selected?.image || product.imgs?.[0];
+    const image = photo?.startsWith("/media/face-reviews/") ? storefrontUrl(photo) : photo;
+    if (!product.name.trim() || !image?.startsWith("https://") || !Number.isFinite(price) || price <= 0) continue;
+    const primary = paths.find(p => p.category.id === product.cat) ?? paths[0];
+    const codes = paths.flatMap(({ category, subs }) =>
+      ["", ...subs].map(sub => metaCategoryCode(category.id, sub)));
+    const description = product.desc?.join(" ").trim() || `${product.name} · ${primary.category.name} · האחים כהן`;
+    rows.push([
+      id, product.name.slice(0, 200), description.slice(0, 5000), selected ? "in stock" : "out of stock", "new",
+      price.toFixed(2) + " ILS", storefrontUrl(storefrontProductPath(product.id)), image,
+      canonicalBrandName(product.brand) || "האחים כהן", [primary.category.name, primary.subs[0]].filter(Boolean).join(" > "),
+      label(paths.map(p => p.category.name)), label(paths.flatMap(p => p.subs)), codes.slice(0, 9).join(" "),
+    ].map(field).join(","));
+    seen.add(id);
+  }
+  if (rows.length === 1) throw new Error("No public catalog products");
+  return rows.join("\r\n") + "\r\n";
+}
