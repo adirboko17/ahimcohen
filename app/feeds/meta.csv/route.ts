@@ -1,3 +1,5 @@
+import { applyAdminProducts } from "@/lib/admin/commerce";
+import { readAdminStore } from "@/lib/admin/storage";
 import { metaCatalogCsv } from "@/lib/meta-catalog";
 import { loadStorefrontCatalog } from "@/lib/shopify/storefront-catalog";
 
@@ -5,7 +7,11 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const csv = metaCatalogCsv(await loadStorefrontCatalog(true));
+    const [catalog, store] = await Promise.all([loadStorefrontCatalog(true), readAdminStore()]);
+    const csv = metaCatalogCsv({
+      products: applyAdminProducts(catalog.products, store),
+      categories: catalog.categories,
+    });
     return new Response(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",

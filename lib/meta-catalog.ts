@@ -19,7 +19,7 @@ function label(names: string[]) {
 }
 
 export function metaCatalogCsv({ products, categories }: { products: Product[]; categories: Category[] }) {
-  const rows = ["id,title,description,availability,condition,price,link,image_link,brand,product_type,custom_label_0,custom_label_1,custom_label_2"];
+  const rows = ["id,title,description,availability,condition,price,sale_price,link,image_link,brand,product_type,custom_label_0,custom_label_1,custom_label_2"];
   const seen = new Set<string>();
   for (const product of products) {
     const id = product.shopifyProductId?.match(/^gid:\/\/shopify\/Product\/(\d+)$/)?.[1];
@@ -35,17 +35,26 @@ export function metaCatalogCsv({ products, categories }: { products: Product[]; 
     // Match the default product page, with a single catalog card per product.
     const available = product.choices?.filter(v => v.available && v.price > 0) ?? [];
     const selected = available.find(v => v.color === product.colors[0]) ?? available[0];
-    const price = selected?.price ?? product.price;
+    const item = selected ?? product;
+    const price = item.price;
     const photo = selected?.image || product.imgs?.[0];
     const image = photo?.startsWith("/media/face-reviews/") ? storefrontUrl(photo) : photo;
     if (!product.name.trim() || !image?.startsWith("https://") || !Number.isFinite(price) || price <= 0) continue;
+    // Product-level sale data can belong to a different color or size.
+    const compare = selected ? selected.compareAtPrice : product.was;
+    const regular = compare != null && Number.isFinite(compare) && compare > price ? compare : price;
+    // Only advertise a displayed offer that applies automatically at checkout.
+    const offer = item.offerPrice;
+    const selling = offer != null && offer === item.checkoutPrice && offer > 0 && offer < price ? offer : price;
+    const sale = Math.round(selling * 100) > 0 && Math.round(selling * 100) < Math.round(regular * 100)
+      ? selling.toFixed(2) + " ILS" : "";
     const primary = paths.find(p => p.category.id === product.cat) ?? paths[0];
     const codes = paths.flatMap(({ category, subs }) =>
       ["", ...subs].map(sub => metaCategoryCode(category.id, sub)));
     const description = product.desc?.join(" ").trim() || `${product.name} · ${primary.category.name} · האחים כהן`;
     rows.push([
       id, product.name.slice(0, 200), description.slice(0, 5000), selected ? "in stock" : "out of stock", "new",
-      price.toFixed(2) + " ILS", storefrontUrl(storefrontProductPath(product.id)), image,
+      regular.toFixed(2) + " ILS", sale, storefrontUrl(storefrontProductPath(product.id)), image,
       canonicalBrandName(product.brand) || "האחים כהן", [primary.category.name, primary.subs[0]].filter(Boolean).join(" > "),
       label(paths.map(p => p.category.name)), label(paths.flatMap(p => p.subs)), codes.slice(0, 9).join(" "),
     ].map(field).join(","));

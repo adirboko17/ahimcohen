@@ -35,7 +35,8 @@ test("one public card carries all category filters and a matching available pric
   const [header, row, end] = csv.split("\r\n");
   assert.equal(end, "");
   assert.match(header, /custom_label_2$/);
-  assert.match(row, /^41,"מעיל 3"", שחור",אחד שניים,in stock,new,99.00 ILS,https:\/\/www.ahim-cohen.co.il\/p\/winter%20coat,https:\/\/cdn.shopify.com\/blue.jpg,/);
+  assert.match(header, /,price,sale_price,link,/);
+  assert.match(row, /^41,"מעיל 3"", שחור",אחד שניים,in stock,new,99.00 ILS,,https:\/\/www.ahim-cohen.co.il\/p\/winter%20coat,https:\/\/cdn.shopify.com\/blue.jpg,/);
   assert.ok(!csv.includes("internal") && !csv.includes("ahim-kit"));
   assert.deepEqual(row.split(",").at(-1).split(" "), [feed.metaCategoryCode("winter"), "hc132ae9c1", feed.metaCategoryCode("pro"), feed.metaCategoryCode("pro", "חולצות")]);
   assert.equal(csv.trim().split("\r\n").length, 2);
@@ -46,13 +47,52 @@ test("sold-out items keep their ID and invalid or uncategorized products never g
   assert.throws(() => feed.metaCatalogCsv({ products: [{ ...coat, cats: [] }], categories }), /No public/);
 });
 
-test("feed requests a fresh catalog and returns 503 on failed refresh", async () => {
-  const route = load("app/feeds/meta.csv/route.ts", {
+test("regular and sale prices always refer to the variant pictured", () => {
+  const csv = overrides => feed.metaCatalogCsv({ categories, products: [{
+    ...coat, was: 250, deal: [2, 100], choices: [
+      { ...coat.choices[0], compareAtPrice: 250 },
+      { ...coat.choices[1], ...overrides },
+    ],
+  }] });
+  assert.match(csv({ compareAtPrice: 120 }), /,120.00 ILS,99.00 ILS,/);
+  assert.match(csv({ compareAtPrice: 120, checkoutPrice: 89.1, offerPrice: 89.1 }), /,120.00 ILS,89.10 ILS,/);
+  for (const values of [{}, { offerPrice: 80 }, { checkoutPrice: 80 }, { offerPrice: 70, checkoutPrice: 80 },
+    { compareAtPrice: 90 }, { compareAtPrice: Infinity }, { offerPrice: 0, checkoutPrice: 0 },
+    { offerPrice: 98.999, checkoutPrice: 98.999 }]) {
+    assert.match(csv(values), /,99.00 ILS,,https:/);
+  }
+});
+
+function loadRoute(loadStorefrontCatalog, priceOffers = []) {
+  const commerce = load("lib/admin/commerce.ts", {
+    "server-only": {}, "@/lib/shopify/load-catalog": {}, "./storage": {},
+    "./models": { visibleQuantityOffers: () => [] },
+    "./labels": { productLabelResolver: () => () => undefined },
+    "./price-offers": load("lib/admin/price-offers.ts", { "@/lib/catalog": {} }),
+  });
+  return load("app/feeds/meta.csv/route.ts", {
     "@/lib/meta-catalog": feed,
-    "@/lib/shopify/storefront-catalog": { loadStorefrontCatalog: async fresh => {
-      if (!fresh) return { products: [coat], categories };
-      throw Error("store unavailable");
-    } },
+    "@/lib/admin/commerce": commerce,
+    "@/lib/admin/storage": { readAdminStore: async () => ({ labels: [], bundles: [], priceOffers }) },
+    "@/lib/shopify/storefront-catalog": { loadStorefrontCatalog },
+  });
+}
+
+test("feed applies public automatic prices and respects product-specific overrides", async () => {
+  const all = { id: "site", active: true, scope: "all", automatic: true, showPrice: true, unit: "percent", amount: 10 };
+  const specific = { ...all, id: "one", scope: "product", productId: coat.id, unit: "fixed", amount: 16 };
+  const catalog = async () => ({ products: [coat], categories });
+  const csv = async offers => (await loadRoute(catalog, offers).GET()).text();
+  assert.match(await csv([all]), /,99.00 ILS,89.10 ILS,/);
+  assert.match(await csv([all, specific]), /,99.00 ILS,83.00 ILS,/);
+  assert.match(await csv([{ ...all, automatic: false }]), /,99.00 ILS,,https:/);
+  assert.match(await csv([{ ...all, active: false }]), /,99.00 ILS,,https:/);
+});
+
+test("feed requests a fresh catalog and returns 503 on failed refresh", async () => {
+  const route = loadRoute(async fresh => {
+    if (!fresh) return { products: [coat], categories };
+    throw Error("store unavailable");
   });
   assert.equal((await route.GET()).status, 503);
 });

@@ -23,6 +23,7 @@ export type VariantChoice = {
   color: string;
   size: string;
   price: number;
+  compareAtPrice?: number;
   offerPrice?: number;
   checkoutPrice?: number;
   available: boolean;

@@ -224,11 +224,14 @@ function toProduct(product: ShopifyProduct, collectionHandle: string): Product {
     const size = sizeOption?.value || (variant.title === "Default Title" ? "מידה אחת" : color ? "" : variant.title);
     const optionsLabel = variant.selectedOptions.some((entry) => entry !== colorOption && entry !== sizeOption && entry.value !== "Default Title")
       ? variant.selectedOptions.map(({ name, value }) => `${name} ${value}`).join(" · ") : undefined;
+    const price = Number(variant.price.amount);
+    const regular = Number(variant.compareAtPrice?.amount);
     return {
       id: variant.id,
       color,
       size: size || "מידה אחת",
-      price: Number(variant.price.amount),
+      price,
+      ...(Number.isFinite(regular) && regular > price && { compareAtPrice: regular }),
       available: variant.availableForSale,
       image: variant.image?.url || undefined,
       sku: variant.sku || undefined,
@@ -245,9 +248,8 @@ function toProduct(product: ShopifyProduct, collectionHandle: string): Product {
     const priced = available.length ? available : positive;
     if (priced.length) price = Math.min(...priced.map(choice => choice.price));
   }
-  const saleVariants = choices.flatMap(({ price: current, color, size, image, available }, index) => {
-    const regular = Number(product.variants[index].compareAtPrice?.amount);
-    return available && current > 0 && Number.isFinite(regular) && regular > current
+  const saleVariants = choices.flatMap(({ price: current, color, size, image, available, compareAtPrice: regular }) => {
+    return available && current > 0 && regular != null
       ? [{ price: current, regular, color, size, image }] : [];
   }).sort((a, b) => a.price - b.price || b.regular - a.regular);
   const saleVariant = saleVariants[0];
