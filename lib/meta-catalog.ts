@@ -23,8 +23,14 @@ function label(names: string[]) {
   return [...new Set(names)].join(" / ").slice(0, 100);
 }
 
+// Use the exported amounts in agorot. Round down to avoid overstating a saving.
+function discountLabel(regular: number, selling: number) {
+  const basisPoints = Math.floor((regular - selling) * 10000 / regular);
+  return basisPoints > 0 ? `${basisPoints / 100}%` : "";
+}
+
 export function metaCatalogCsv({ products, categories }: { products: Product[]; categories: Category[] }) {
-  const rows = ["id,title,description,availability,condition,price,sale_price,link,image_link,brand,product_type,custom_label_0,custom_label_1,custom_label_2,custom_label_3"];
+  const rows = ["id,title,description,availability,condition,price,sale_price,link,image_link,brand,product_type,custom_label_0,custom_label_1,custom_label_2,custom_label_3,custom_label_4"];
   const seen = new Set<string>();
   for (const product of products) {
     const id = product.shopifyProductId?.match(/^gid:\/\/shopify\/Product\/(\d+)$/)?.[1];
@@ -53,18 +59,21 @@ export function metaCatalogCsv({ products, categories }: { products: Product[]; 
     // Only advertise a displayed offer that applies automatically at checkout.
     const offer = item.offerPrice;
     const selling = offer != null && offer === item.checkoutPrice && offer > 0 && offer < price ? offer : price;
-    const sale = Math.round(selling * 100) > 0 && Math.round(selling * 100) < Math.round(regular * 100)
-      ? selling.toFixed(2) + " ILS" : "";
+    const regularAmount = regular.toFixed(2);
+    const sellingAmount = selling.toFixed(2);
+    const regularAgorot = Number(regularAmount.replace(".", ""));
+    const sellingAgorot = Number(sellingAmount.replace(".", ""));
+    const sale = sellingAgorot > 0 && sellingAgorot < regularAgorot ? sellingAmount + " ILS" : "";
     const primary = paths.find(p => p.category.id === product.cat) ?? paths[0];
     const codes = paths.flatMap(({ category, subs }) =>
       ["", ...subs].map(sub => metaCategoryCode(category.id, sub)));
     const description = product.desc?.join(" ").trim() || `${product.name} · ${primary?.category.name ?? brand} · האחים כהן`;
     rows.push([
       id, product.name.slice(0, 200), description.slice(0, 5000), selected ? "in stock" : "out of stock", "new",
-      regular.toFixed(2) + " ILS", sale, storefrontUrl(storefrontProductPath(product.id)), image,
+      regularAmount + " ILS", sale, storefrontUrl(storefrontProductPath(product.id)), image,
       brand || "האחים כהן", [primary?.category.name, primary?.subs[0]].filter(Boolean).join(" > "),
       label(paths.map(p => p.category.name)), label(paths.flatMap(p => p.subs)), codes.slice(0, 9).join(" "),
-      brand ? metaBrandCode(brand) : "",
+      brand ? metaBrandCode(brand) : "", sale ? discountLabel(regularAgorot, sellingAgorot) : "",
     ].map(field).join(","));
     seen.add(id);
   }

@@ -34,17 +34,17 @@ test("one public card carries all category filters and a matching available pric
   const csv = feed.metaCatalogCsv({ products: [coat, coat, { ...coat, id: "ahim-kit-abc", shopifyProductId: "gid://shopify/Product/42" }], categories });
   const [header, row, end] = csv.split("\r\n");
   assert.equal(end, "");
-  assert.match(header, /custom_label_2,custom_label_3$/);
+  assert.match(header, /custom_label_2,custom_label_3,custom_label_4$/);
   assert.match(header, /,price,sale_price,link,/);
   assert.match(row, /^41,"מעיל 3"", שחור",אחד שניים,in stock,new,99.00 ILS,,https:\/\/www.ahim-cohen.co.il\/p\/winter%20coat,https:\/\/cdn.shopify.com\/blue.jpg,/);
   assert.ok(!csv.includes("internal") && !csv.includes("ahim-kit"));
-  assert.deepEqual(row.split(",").at(-2).split(" "), [feed.metaCategoryCode("winter"), "hc132ae9c1", feed.metaCategoryCode("pro"), feed.metaCategoryCode("pro", "חולצות")]);
-  assert.equal(row.split(",").at(-1), "");
+  assert.deepEqual(row.split(",").at(-3).split(" "), [feed.metaCategoryCode("winter"), "hc132ae9c1", feed.metaCategoryCode("pro"), feed.metaCategoryCode("pro", "חולצות")]);
+  assert.deepEqual(row.split(",").slice(-2), ["", ""]);
   assert.equal(csv.trim().split("\r\n").length, 2);
 });
 
 test("brand filters use canonical names, including aliases and brands outside the directory", () => {
-  const code = brand => feed.metaCatalogCsv({ products: [{ ...coat, brand }], categories }).trim().split(",").at(-1);
+  const code = brand => feed.metaCatalogCsv({ products: [{ ...coat, brand }], categories }).trim().split(",").at(-2);
   assert.equal(code("Carhartt"), "hba1dcfece");
   assert.equal(code("קארהארט"), code("Carhartt"));
   assert.equal(code("redback.co.il"), "hb43195196");
@@ -57,9 +57,27 @@ test("brand-only products keep an empty category filter and exclude kits", () =>
   const boots = { ...coat, brand: "Redback", cat: "shop", cats: [], desc: [] };
   const kit = { ...boots, id: "ahim-kit-test", shopifyProductId: "gid://shopify/Product/42" };
   const csv = feed.metaCatalogCsv({ products: [boots, kit], categories });
-  assert.match(csv.trim(), /,Redback,,,,,hb43195196$/);
+  assert.match(csv.trim(), /,Redback,,,,,hb43195196,$/);
   assert.equal(csv.trim().split("\r\n").length, 2);
   assert.throws(() => feed.metaCatalogCsv({ products: [{ ...boots, brand: undefined }], categories }), /No public/);
+});
+
+test("discount labels match the two exported prices without rounding up or leaking coupons", () => {
+  const label = (price, offerPrice, checkoutPrice, compareAtPrice) => {
+    const choice = { ...coat.choices[1], price, offerPrice, checkoutPrice, compareAtPrice };
+    const product = { ...coat, brand: "Carhartt", choices: [coat.choices[0], choice] };
+    const row = feed.metaCatalogCsv({ products: [product], categories }).trim();
+    assert.equal(row.split(",").at(-2), "hba1dcfece");
+    return row.split(",").at(-1);
+  };
+  assert.equal(label(199, 179.1, 179.1), "10%");
+  assert.equal(label(85, 69, 69), "18.82%");
+  assert.equal(label(2.99, 2.69, 2.69), "10.03%");
+  assert.equal(label(1, undefined, undefined, 3), "66.66%");
+  assert.equal(label(99, 89.1, 89.1, 120), "25.75%");
+  assert.equal(label(99, 80), "");
+  assert.equal(label(99, 98.999, 98.999), "");
+  assert.equal(label(99), "");
 });
 
 test("sold-out items keep their ID and invalid or uncategorized products never generate an empty successful feed", () => {
