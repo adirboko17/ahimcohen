@@ -84,7 +84,8 @@ test("supplier scans resume from their checkpoint and hand off to the next site 
   const sites = load("lib/suppliers/sites.ts", {
     "./monitor-schedule": schedule,
     "./issue-reasons": reasons,
-    "./catalog-model": { catalogPageSize: 12, descendants: selection => selection, SupplierProductUnavailable },
+    "./catalog-model": { catalogPageSize: 12, descendants: selection => selection, SupplierProductUnavailable,
+      isWorkerCarhartt: load("lib/suppliers/catalog-model.ts", {}).isWorkerCarhartt },
     "@/lib/shopify/config": { shopDomain: () => "shop.example" },
     "next/cache": { revalidateTag: tag => stockInvalidations.push(tag) },
     "@vercel/queue": { send: async (...args) => continuations.push(args) },

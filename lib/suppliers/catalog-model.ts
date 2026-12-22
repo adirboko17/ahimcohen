@@ -127,6 +127,16 @@ export const productBrand = (p: SupplierProduct) => p.brand ?? (!p.domain ? "Red
 
 export const supplierCategoryReviewTag = "supplier-category-review";
 export const supplierImportExcluded = "המוצר הוסר מהייבוא.";
+export const workerCarharttMessage = "מוצרי Carhartt מיובאים מ־Outline בלבד. הייבוא מ־Worker חסום.";
+
+// A supplier can assign a new ID to a product, so enforce the rule independently of ignored IDs.
+export function isWorkerCarhartt(product: Pick<SupplierProduct, "domain" | "brand" | "category" | "title">, ...brands: (string | undefined)[]) {
+  if (!/^(?:www\.)?worker\.co\.il$/i.test(product.domain?.trim() ?? "")) return false;
+  const carhartt = /^(?:carhartt?|carharrt|קארהארט|קארהרט|קארהרת)(?:$|[\s·|/-])/i;
+  if ([product.brand, ...brands].some(name => carhartt.test(name?.trim() ?? ""))) return true;
+  if (product.brand?.trim()) return false;
+  return carhartt.test(product.title?.trim() ?? "") || !!product.category?.split("·").some(name => carhartt.test(name.trim()));
+}
 export class SupplierProductUnavailable extends Error {}
 
 export function categoryPath(id: string, categories: SourceCategory[]) {

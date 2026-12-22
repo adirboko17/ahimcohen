@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { shopDomain } from "@/lib/shopify/config";
 import type { SupplierProduct } from "./redback";
-import { originalPriceSnapshot, productDomain, supplierKey } from "./catalog-model";
+import { isWorkerCarhartt, originalPriceSnapshot, productDomain, supplierKey, workerCarharttMessage } from "./catalog-model";
 
 export type Preview = {
   source_id: string;
@@ -145,6 +145,7 @@ export async function markScanError(domain: string, id: string, error: string) {
   await request("PATCH", { ...scope(supplierKey(domain)), source_id: "eq." + id }, { scan_error: error });
 }
 export async function resolveScanIssue(domain: string, id: string, run: string | null, snapshot: SupplierProduct | null) {
+  if (snapshot && isWorkerCarhartt({ ...snapshot, domain })) throw new Error(workerCarharttMessage);
   const response = await supplierResponse("rpc/ahim_resolve_supplier_issue", "POST", {}, {
     p_shop: shopDomain(), p_domain: domain, p_id: id, p_run: run, p_snapshot: snapshot,
     p_revision: snapshot ? createHash("sha256").update(JSON.stringify(snapshot)).digest("hex") : null,
@@ -152,6 +153,7 @@ export async function resolveScanIssue(domain: string, id: string, run: string |
   if (await response.json() !== true) throw new Error("רשימת הבדיקה התעדכנה. רעננו ונסו שוב.");
 }
 export async function savePreview(product: SupplierProduct, notifyIfNew = false) {
+  if (isWorkerCarhartt(product)) return;
   const snapshot = originalPriceSnapshot(product);
   const revision = createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
   const values = {

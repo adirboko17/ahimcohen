@@ -6,7 +6,7 @@ import { shopDomain } from "@/lib/shopify/config";
 import { type SupplierProduct } from "./redback";
 import { reserveDraft, saveCorrectedDraftBrand, saveCorrectedDraftPrices, saveDraftId, saveVerification, type Preview } from "./storage";
 
-import { originalPriceSnapshot, pricedProduct, productBrand, productDomain, supplierImportExcluded, supplierKey } from "./catalog-model";
+import { isWorkerCarhartt, originalPriceSnapshot, pricedProduct, productBrand, productDomain, supplierImportExcluded, supplierKey, workerCarharttMessage } from "./catalog-model";
 import { outlineDomain, outlineModelSku } from "./outline-model-sku";
 import { publicBytes } from "./public-source";
 import { detectSupplierBrand } from "./brand";
@@ -291,6 +291,7 @@ async function completeDraftConnection<T>(
 }
 
 export async function importDraft(row: Preview, collectionIds: string[], preview = row.snapshot, percent?: number) {
+  if (isWorkerCarhartt(row.snapshot, preview.brand, row.draft_snapshot?.brand)) throw new Error(workerCarharttMessage);
   if (row.review_state === "ignored") throw new Error(supplierImportExcluded);
   if (row.scan_error && !row.shopify_product_id) throw new Error(row.scan_error);
   let p = preview;
@@ -304,6 +305,7 @@ export async function importDraft(row: Preview, collectionIds: string[], preview
       if (site.categories.some(c => c.handle?.startsWith("sibling-c-") && row.category_ids.includes(c.id))) {
         const family = await readShopifyProduct(await sourceReader(site.domain),site.domain,p.id,site.currency!,[],site.categories);
         if (family.workerFamily) {
+          if (isWorkerCarhartt(family)) throw new Error(workerCarharttMessage);
           const anchor = await getPreview(site.domain,family.id);
           if (anchor?.shopify_product_id || anchor?.review_state === "ignored" || anchor?.import_token)
             throw new Error("הדגם כבר מקושר, מוחרג או בתהליך ייבוא.");

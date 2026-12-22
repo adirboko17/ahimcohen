@@ -935,6 +935,25 @@ test("Worker siblings share one stable model and retain the exact source variant
   assert.equal(groupWorkerProducts("sibling-c-101",[grey,{...red,title:"חולצת טישירט - אדום"}]).title,model.title);
 });
 
+test("Worker Carhartt is excluded on full and nightly pulls, issue recovery and draft creation", async () => {
+  const model = moduleFor("catalog-model");
+  const item = { id: "789", domain: "www.worker.co.il", brand: "Carhartt" };
+  const storage = moduleFor("storage", { "server-only": {}, "@/lib/shopify/config": {}, "./catalog-model": model });
+  for (const brand of ["CARHARTT", " carhartt ", "Carhartt Men", "קארהרט", "קארהארט", "Carharrt"]) {
+    assert.ok(model.isWorkerCarhartt({ ...item, domain: "worker.co.il", brand }));
+  }
+  assert.ok(model.isWorkerCarhartt({ ...item, brand: "", category: "ביגוד · Carhartt" }));
+  assert.equal(model.isWorkerCarhartt({ ...item, domain: "www.outline.co.il" }), false);
+  assert.equal(model.isWorkerCarhartt({ ...item, brand: "WORKER", title: "Compatible with Carhartt" }), false);
+  await storage.savePreview(item, false);
+  await storage.savePreview(item, true);
+  await assert.rejects(storage.resolveScanIssue(item.domain, item.id, null, item), /Outline/);
+  const importer = moduleFor("shopify", { "server-only": {}, sharp: {}, "@/lib/shopify/admin-bundles": {},
+    "@/lib/shopify/config": {}, "./storage": storage, "./catalog-model": model, "./public-source": {}, "./brand": supplierBrand });
+  await assert.rejects(importer.importDraft({ snapshot: item }, [], { ...item, brand: "WORKER" }), /Outline/);
+  await assert.rejects(importer.importDraft({ snapshot: { ...item, brand: "WORKER" } }, [], item), /Outline/);
+});
+
 test("monitor discoveries keep previous approvals and dismissals across retries", async () => {
   const ops=[];
   let exists=false;

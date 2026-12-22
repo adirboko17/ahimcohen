@@ -3,7 +3,7 @@ import { processNextImport } from "./import-queue";
 import { createHash, randomUUID } from "node:crypto";
 import { revalidateTag } from "next/cache";
 import { shopDomain } from "@/lib/shopify/config";
-import { catalogPageSize, descendants, SupplierProductUnavailable, type Site, type SupplierScanIssue } from "./catalog-model";
+import { catalogPageSize, descendants, isWorkerCarhartt, SupplierProductUnavailable, type Site, type SupplierScanIssue } from "./catalog-model";
 import { canonicalDomain, sourceReader } from "./public-source";
 import { catalogPage, discoverCategories, readWooProduct, scanWooProduct, wooThumbnail } from "./woocommerce";
 import { discoverShopify, indexShopifyPage, readShopifyProduct } from "./shopify-source";
@@ -198,8 +198,10 @@ async function retryScanIssue(site: Site, issue: SupplierScanIssue, owned: Recor
           ? await readShopifyProduct(await sourceReader(domain), domain, issue.id, site.currency!,
             site.pull_all ? [] : site.categories.filter(category => categoryIds.includes(category.id)), site.categories)
           : await scanWooProduct(domain, issue.id);
-        await savePreview(snapshot, run_kind === "monitor" && !site.baseline_exceptions?.includes(issue.id));
-        pulled++;
+        if (!isWorkerCarhartt(snapshot)) {
+          await savePreview(snapshot, run_kind === "monitor" && !site.baseline_exceptions?.includes(issue.id));
+          pulled++;
+        }
       }
     }
   } catch (error) {
@@ -250,8 +252,10 @@ async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStoc
       for (const row of linked) {
         if (!(await updateSite(domain, { lease_until: lease() }, { ...owned, select:"domain" })).length) return false;
         try {
-          const { refreshLinkedProduct } = await import("./publication");
-          await refreshLinkedProduct(row, false, site.run_kind === "monitor" ? { startedAt: site.pull_started_at, onStockApplied } : undefined);
+          if (!(row.review_state === "ignored" && isWorkerCarhartt(row.snapshot, row.draft_snapshot?.brand))) {
+            const { refreshLinkedProduct } = await import("./publication");
+            await refreshLinkedProduct(row, false, site.run_kind === "monitor" ? { startedAt: site.pull_started_at, onStockApplied } : undefined);
+          }
         } catch (e) {
           if (retryAt(e)) throw e;
           if (!site.excluded_ids?.includes(row.source_id))
@@ -316,12 +320,13 @@ async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStoc
       const progress = { ...sampled(offset + index), lease_until: lease(), page_count: page.pages, pull_total: page.total };
       if (!(await updateSite(domain, progress, { ...owned, select: "domain" })).length) return false;
       if (!p.read || site.excluded_ids?.includes(p.id) || (site.run_kind === "monitor" && linkedById.get(p.id)?.draft_snapshot?.wooFamily)) continue;
+      const linkedRow = linkedById.get(p.id);
+      if (linkedRow?.review_state === "ignored" && isWorkerCarhartt(linkedRow.snapshot, linkedRow.draft_snapshot?.brand)) continue;
       let snapshot;
       try {
         snapshot = await p.read();
       } catch (e) {
         if (retryAt(e)) throw e;
-        const linkedRow = linkedById.get(p.id);
         if (e instanceof SupplierProductUnavailable && linkedRow) {
           // The linked phase of a monitor run already marked this product sold out.
           if (site.run_kind === "monitor") continue;
@@ -339,6 +344,7 @@ async function runPage({ domain, run_kind, pull_started_at }: CatalogJob, onStoc
           issues.push(scanIssue({ id: p.id, title: p.name, image: p.image, categories: site.source_index?.[p.id]?.categories }, e));
         continue;
       }
+      if (isWorkerCarhartt(snapshot)) continue;
       const row = linkedById.get(snapshot.id);
       if (row && site.run_kind !== "monitor") {
         try {

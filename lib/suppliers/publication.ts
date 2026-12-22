@@ -5,7 +5,7 @@ import { storefront } from "@/lib/shopify/client";
 import { scanRedback, isPilotId, type SupplierProduct } from "./redback";
 import { rescanWooModel, scanWooProduct } from "./woocommerce";
 import { rescanShopify } from "./shopify-source";
-import { pricedProduct, productDomain, supplierImportExcluded, supplierKey, SupplierProductUnavailable, type StockChange } from "./catalog-model";
+import { isWorkerCarhartt, pricedProduct, productDomain, supplierImportExcluded, supplierKey, SupplierProductUnavailable, workerCarharttMessage, type StockChange } from "./catalog-model";
 import { outlineDomain, outlineModelSku } from "./outline-model-sku";
 import { importStatuses } from "./import-queue";
 import { syncSupplierPrices } from "./price-sync";
@@ -323,6 +323,7 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean,
   monitor?: { startedAt: string | null; onStockApplied: () => void } | (() => void), scanned?: SupplierProduct) {
   const scan = typeof monitor === "function" ? undefined : monitor;
   const onStockApplied = typeof monitor === "function" ? monitor : scan?.onStockApplied;
+  if (publish && isWorkerCarhartt(row.snapshot, row.draft_snapshot?.brand)) throw new Error(workerCarharttMessage);
   if (publish && row.review_state === "ignored") throw new Error(supplierImportExcluded);
   return withLinkedProductLock(row, async (token, locked = row) => {
     row = locked;
@@ -342,6 +343,7 @@ export async function refreshLinkedProduct(row: Preview, publish: boolean,
       throw new Error("לא ניתן לאמת את הקישור בין המוצר לספק.");
     }
     verifySupplierLink(row, product);
+    if (publish && isWorkerCarhartt(row.snapshot, fresh.brand, channelProduct.vendor)) throw new Error(workerCarharttMessage);
     const live = channelProduct.status === "ACTIVE" && channelProduct.onSite;
     if (gone && !live && publish) throw new SupplierProductUnavailable("הספק הוריד את המוצר או שכל המידות אזלו, ולכן אין מה לפרסם.");
     if (!publish && !live) {

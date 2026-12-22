@@ -149,6 +149,14 @@ function fixture() {
   return {api,row,state,product,fresh,events,changes,deps,tasks,unpublishErrors};
 }
 
+test("Worker Carhartt cannot be republished even if its ignored status is reset", async () => {
+  const f = fixture();
+  Object.assign(f.row.snapshot, { domain: "www.worker.co.il", brand: "CARHARTT" });
+  f.row.review_state = "known";
+  await assert.rejects(f.api.refreshLinkedProduct(f.row, true), /Outline/);
+  assert.deepEqual(f.events, []);
+});
+
 test("scans follow regular price changes with the current percentage and preserve manual overrides", async () => {
   const f = fixture();
   Object.assign(f.state, { status: "ACTIVE", onSite: true });
