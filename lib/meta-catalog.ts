@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { canonicalBrandName } from "./brands";
+import { brandByName, canonicalBrandName } from "./brands";
 import { productSubcategories, type Category, type Product } from "./catalog";
 import { storefrontProductPath, storefrontUrl } from "./storefront-seo";
 
@@ -7,6 +7,11 @@ import { storefrontProductPath, storefrontUrl } from "./storefront-seo";
 // products belong to several departments. Meta custom labels allow 100 chars.
 export function metaCategoryCode(parent: string, sub = "") {
   return "hc" + createHash("sha256").update(JSON.stringify([parent, sub])).digest("hex").slice(0, 8);
+}
+
+// Brand filters live in custom_label_3, independently of category membership.
+export function metaBrandCode(brand: string) {
+  return "hb" + createHash("sha256").update(brand.toLowerCase()).digest("hex").slice(0, 8);
 }
 
 function field(value: string) {
@@ -19,7 +24,7 @@ function label(names: string[]) {
 }
 
 export function metaCatalogCsv({ products, categories }: { products: Product[]; categories: Category[] }) {
-  const rows = ["id,title,description,availability,condition,price,sale_price,link,image_link,brand,product_type,custom_label_0,custom_label_1,custom_label_2"];
+  const rows = ["id,title,description,availability,condition,price,sale_price,link,image_link,brand,product_type,custom_label_0,custom_label_1,custom_label_2,custom_label_3"];
   const seen = new Set<string>();
   for (const product of products) {
     const id = product.shopifyProductId?.match(/^gid:\/\/shopify\/Product\/(\d+)$/)?.[1];
@@ -30,7 +35,9 @@ export function metaCatalogCsv({ products, categories }: { products: Product[]; 
       const assigned = productSubcategories(product, category.id);
       return [{ category, subs: category.subs.filter(sub => assigned.includes(sub)) }];
     });
-    if (!paths.length) continue;
+    // A standalone product on a brand page may have no collection yet.
+    const brand = canonicalBrandName(product.brand);
+    if (!paths.length && !(product.cat === "shop" && brandByName(brand))) continue;
 
     // Match the default product page, with a single catalog card per product.
     const available = product.choices?.filter(v => v.available && v.price > 0) ?? [];
@@ -51,12 +58,13 @@ export function metaCatalogCsv({ products, categories }: { products: Product[]; 
     const primary = paths.find(p => p.category.id === product.cat) ?? paths[0];
     const codes = paths.flatMap(({ category, subs }) =>
       ["", ...subs].map(sub => metaCategoryCode(category.id, sub)));
-    const description = product.desc?.join(" ").trim() || `${product.name} · ${primary.category.name} · האחים כהן`;
+    const description = product.desc?.join(" ").trim() || `${product.name} · ${primary?.category.name ?? brand} · האחים כהן`;
     rows.push([
       id, product.name.slice(0, 200), description.slice(0, 5000), selected ? "in stock" : "out of stock", "new",
       regular.toFixed(2) + " ILS", sale, storefrontUrl(storefrontProductPath(product.id)), image,
-      canonicalBrandName(product.brand) || "האחים כהן", [primary.category.name, primary.subs[0]].filter(Boolean).join(" > "),
+      brand || "האחים כהן", [primary?.category.name, primary?.subs[0]].filter(Boolean).join(" > "),
       label(paths.map(p => p.category.name)), label(paths.flatMap(p => p.subs)), codes.slice(0, 9).join(" "),
+      brand ? metaBrandCode(brand) : "",
     ].map(field).join(","));
     seen.add(id);
   }

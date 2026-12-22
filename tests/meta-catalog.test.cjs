@@ -14,7 +14,7 @@ function load(file, imports) {
 }
 
 const feed = load("lib/meta-catalog.ts", {
-  "./brands": { canonicalBrandName: name => name },
+  "./brands": load("lib/brands.ts", {}),
   "./catalog": { productSubcategories: (p, id) => p.categorySubs[id] ?? [] },
   "./storefront-seo": { storefrontProductPath: id => "/p/" + encodeURIComponent(id), storefrontUrl: path => "https://www.ahim-cohen.co.il" + path },
 });
@@ -34,12 +34,32 @@ test("one public card carries all category filters and a matching available pric
   const csv = feed.metaCatalogCsv({ products: [coat, coat, { ...coat, id: "ahim-kit-abc", shopifyProductId: "gid://shopify/Product/42" }], categories });
   const [header, row, end] = csv.split("\r\n");
   assert.equal(end, "");
-  assert.match(header, /custom_label_2$/);
+  assert.match(header, /custom_label_2,custom_label_3$/);
   assert.match(header, /,price,sale_price,link,/);
   assert.match(row, /^41,"מעיל 3"", שחור",אחד שניים,in stock,new,99.00 ILS,,https:\/\/www.ahim-cohen.co.il\/p\/winter%20coat,https:\/\/cdn.shopify.com\/blue.jpg,/);
   assert.ok(!csv.includes("internal") && !csv.includes("ahim-kit"));
-  assert.deepEqual(row.split(",").at(-1).split(" "), [feed.metaCategoryCode("winter"), "hc132ae9c1", feed.metaCategoryCode("pro"), feed.metaCategoryCode("pro", "חולצות")]);
+  assert.deepEqual(row.split(",").at(-2).split(" "), [feed.metaCategoryCode("winter"), "hc132ae9c1", feed.metaCategoryCode("pro"), feed.metaCategoryCode("pro", "חולצות")]);
+  assert.equal(row.split(",").at(-1), "");
   assert.equal(csv.trim().split("\r\n").length, 2);
+});
+
+test("brand filters use canonical names, including aliases and brands outside the directory", () => {
+  const code = brand => feed.metaCatalogCsv({ products: [{ ...coat, brand }], categories }).trim().split(",").at(-1);
+  assert.equal(code("Carhartt"), "hba1dcfece");
+  assert.equal(code("קארהארט"), code("Carhartt"));
+  assert.equal(code("redback.co.il"), "hb43195196");
+  assert.equal(code("  Example   Brand "), code("EXAMPLE brand"));
+  assert.match(code("Example Brand"), /^hb[a-f0-9]{8}$/);
+  assert.notEqual(code("Example Brand"), code("Example"));
+});
+
+test("brand-only products keep an empty category filter and exclude kits", () => {
+  const boots = { ...coat, brand: "Redback", cat: "shop", cats: [], desc: [] };
+  const kit = { ...boots, id: "ahim-kit-test", shopifyProductId: "gid://shopify/Product/42" };
+  const csv = feed.metaCatalogCsv({ products: [boots, kit], categories });
+  assert.match(csv.trim(), /,Redback,,,,,hb43195196$/);
+  assert.equal(csv.trim().split("\r\n").length, 2);
+  assert.throws(() => feed.metaCatalogCsv({ products: [{ ...boots, brand: undefined }], categories }), /No public/);
 });
 
 test("sold-out items keep their ID and invalid or uncategorized products never generate an empty successful feed", () => {
