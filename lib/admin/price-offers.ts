@@ -1,6 +1,20 @@
 import { productSubcategories, type Product } from "@/lib/catalog";
 import type { PriceOffer } from "./models";
 
+export function productSaleCents(regular: number, percent: number) {
+  return Math.round(Math.round(regular * 100) * (10000 - Math.round(percent * 100)) / 10000);
+}
+
+// Shopify prices and cached offers refresh independently during a conversion.
+// Only ignore the old percentage when the entire product reflects that sale.
+function reflectsProductSale(product: Product, offer: PriceOffer) {
+  if (offer.scope !== "product" || offer.unit !== "percent") return false;
+  const matches = (price: number, regular?: number) => regular != null && regular > price
+    && productSaleCents(regular, offer.amount) === Math.round(price * 100);
+  return matches(product.price, product.was)
+    && (product.choices?.every(choice => matches(choice.price, choice.compareAtPrice)) ?? true);
+}
+
 export function discountedAmount(price: number, unit: "percent" | "fixed", amount: number) {
   if (!(price > 0) || !(amount > 0)) return price;
   const next = unit === "percent"
@@ -55,6 +69,7 @@ export function applyPriceOffers(products: Product[], offers: PriceOffer[] | und
       }
       const atCheckout = offer.automatic === true || offer.id.includes("DiscountAutomatic");
       if (!offer.showPrice && !atCheckout) continue;
+      if (atCheckout && reflectsProductSale(product, offer)) continue;
       const next = offer.showPrice ? discountedAmount(price, offer.unit, offer.amount) : price;
       const nextCheckout = atCheckout ? discountedAmount(checkout, offer.unit, offer.amount) : checkout;
       if (offer.showPrice && next < price) {

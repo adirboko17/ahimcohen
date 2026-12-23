@@ -6,6 +6,7 @@ import { loadShopCatalog } from "@/lib/shopify/load-catalog";
 import { supplierStorefrontCollections } from "@/lib/suppliers/storefront-collections";
 import { ensurePromotionEligibility, findPromotionEligibility, legacyBundleTag, ownDiscountTag, syncPromotionCategory, syncTaggedProducts, updatePromotionTags, type PromotionTarget } from "./promotion-eligibility";
 import type { PriceOffer, SaleCampaign } from "./models";
+import { productSaleCents } from "./price-offers";
 import { readEditableProduct, writeCompareAtSale } from "./edit-product";
 import { changeAdminStore, readAdminStore } from "./storage";
 
@@ -697,7 +698,7 @@ function productSalePlan(product: Awaited<ReturnType<typeof readEditableProduct>
     const compareAt = ours ? saved.compareAt : row.compareAtPrice;
     const regular = Math.max(Number(price), Number(compareAt));
     const cents = Math.round(regular * 100);
-    const sale = Math.round(cents * (10000 - Math.round(amount * 100)) / 10000);
+    const sale = productSaleCents(regular, amount);
     if (!Number.isSafeInteger(sale) || sale < 0 || sale >= cents) {
       throw new InvalidPromotion("האחוז שהוזן לא מוריד את המחיר של כל הווריאציות. בדקו את המחירים ואת אחוז ההנחה.");
     }

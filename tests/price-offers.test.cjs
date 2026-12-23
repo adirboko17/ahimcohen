@@ -89,6 +89,36 @@ test("a product's own automatic discount is kept when a site-wide discount would
   assert.equal(hidden.checkoutPrice, undefined);
 });
 
+test("stale automatic offers cannot discount converted Shopify prices a second time", () => {
+  const own = {
+    id: "gid://shopify/DiscountAutomaticNode/1", active: true, unit: "percent", amount: 20,
+    scope: "product", productId: "boots", showPrice: true, label: "20%",
+  };
+  const site = { ...own, id: "site", automatic: true, scope: "all", amount: 10, label: "10%" };
+  const converted = product({ price: 399.2, was: 499, choices: [
+    { price: 399.2, compareAtPrice: 499 }, { price: 400, compareAtPrice: 500 },
+  ] });
+  const [sale] = applyPriceOffers([converted], [site, own], new Set());
+  assert.equal(sale.promoLabel, "20%");
+  assert.equal(sale.offerPrice, undefined);
+  assert.equal(sale.checkoutPrice, undefined);
+  assert.deepEqual(sale.choices, converted.choices);
+  const [rounded] = applyPriceOffers([product({ price: 237.92, was: 279.9, choices: undefined })],
+    [{ ...own, amount: 15 }], new Set());
+  assert.equal(rounded.offerPrice, undefined);
+  assert.equal(rounded.checkoutPrice, undefined);
+});
+
+test("a different automatic reduction or a display coupon still applies to an existing sale", () => {
+  const sale = product({ price: 80, was: 100, choices: [{ price: 80, compareAtPrice: 100 }] });
+  const own = { id: "offer", active: true, unit: "percent", amount: 10,
+    scope: "product", productId: "boots", showPrice: true, automatic: true };
+  const [other] = applyPriceOffers([sale], [own], new Set());
+  assert.equal(other.checkoutPrice, 72);
+  const [coupon] = applyPriceOffers([sale], [{ ...own, amount: 20, automatic: false }], new Set());
+  assert.equal(coupon.offerPrice, 64);
+});
+
 test("a label without a shown price does not change the price", () => {
   const [priced] = applyPriceOffers([product({ promoLabel: "קיים" })], [{
     id: "sale", active: true, unit: "percent", amount: 10, scope: "category", productId: "",
