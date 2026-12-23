@@ -24,6 +24,7 @@ export type OfferSettings = {
   offerBundleIds?: readonly string[];
   ownedAutomaticProductIds?: readonly string[];
   featuredOfferIds?: readonly string[];
+  manualOfferIds?: readonly string[];
 };
 
 export type StorefrontOffer = {
@@ -65,6 +66,7 @@ export function offersPageSettings(store: AdminStore): OfferSettings {
     offerBundleIds: store.bundles.flatMap(bundle => bundle.bundleProductId ? [bundle.bundleProductId] : []),
     ownedAutomaticProductIds: store.automaticDiscountProductIds ?? [],
     featuredOfferIds: store.featuredOfferIds ?? [],
+    manualOfferIds: store.manualOfferIds ?? [],
   };
 }
 
@@ -173,6 +175,15 @@ export function storefrontOffers(
       product: deal.label ? { ...product, promoLabel: deal.label } : product,
       title: product.name, href: `/p/${encodeURIComponent(product.id)}`, price: deal.price, regular: deal.regular,
     });
+    listedIds.add(product.id);
+  }
+  const bundled = new Set(bundles.map(offer => offer.product.id));
+  for (const id of settings.manualOfferIds ?? []) {
+    const product = findProduct(id);
+    if (!product || product.bundleSourceId || isProductSoldOut(product) || listedIds.has(id) || bundled.has(id)) continue;
+    listedIds.add(id);
+    const regular = product.was != null && product.was > product.price ? product.was : product.price;
+    discounted.push({ product, title: product.name, href: `/p/${encodeURIComponent(id)}`, price: product.price, regular });
   }
   // Keep every tier's own price and product-page selection on one card.
   const byProduct = new Map<string, typeof bundles>();

@@ -177,7 +177,40 @@ function ProductDiscountEditor({ handle }: { handle: string }) {
       </p>}
       <p className="admin-hint">הנחה מיוחדת מחליפה את ההנחה הכללית ולא מתווספת עליה. המחיר המוזל והתווית מוצגים באתר, וההנחה חלה גם בקופה. השינוי בקופה עשוי לקחת כדקה.</p>
     </AdminForm>
+    <OffersPageToggle key={String(discount.onOffersPage)} handle={handle} initial={discount.onOffersPage} />
   </section>;
+}
+
+function OffersPageToggle({ handle, initial }: { handle: string; initial: boolean }) {
+  const [checked, setChecked] = useState(initial);
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string }>();
+  async function change(show: boolean) {
+    const data = new FormData();
+    data.set("section", "offers");
+    data.set("operation", "offers-page-product");
+    data.set("productId", handle);
+    data.set("show", show ? "yes" : "no");
+    setChecked(show);
+    setPending(true);
+    setResult(undefined);
+    try {
+      const outcome = await sendAdminCommand(data);
+      setResult(outcome);
+      if (!outcome.ok) setChecked(!show);
+    } catch {
+      setChecked(!show);
+      setResult({ ok: false, message: "השמירה נכשלה. נסו שוב." });
+    } finally {
+      setPending(false);
+    }
+  }
+  return <div className="admin-fields">
+    <label className="admin-check">הצגת המוצר בעמוד המבצעים
+      <input type="checkbox" checked={checked} disabled={pending} onChange={event => change(event.target.checked)} /></label>
+    <p className="admin-hint">כשהתיבה מסומנת, המוצר מופיע בעמוד «המבצעים שלנו» גם בלי הנחה. מוצר עם הנחה שמוצגת בעמוד המבצעים מופיע שם גם בלי הסימון. את המיקום שלו בעמוד קובעים במסך «עמוד מבצעים».</p>
+    {result && <p className="admin-feedback" data-ok={result.ok || undefined} role={result.ok ? "status" : "alert"}>{result.message}</p>}
+  </div>;
 }
 
 function DeleteProductButton({ productId, title, handle, onDeleted }: { productId: string; title: string; handle: string; onDeleted: (message: string) => void }) {

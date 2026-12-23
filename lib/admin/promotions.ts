@@ -634,6 +634,7 @@ export async function readProductDiscount(handle: string) {
   const mode: ProductDiscountMode = custom ? "custom" : store.noDiscountProductIds?.includes(handle) ? "none" : "site";
   return {
     mode,
+    onOffersPage: store.manualOfferIds?.includes(handle) === true,
     siteWide: siteWide ? { title: siteWide.node.discount.title, exclusions: siteWide.exclusions, ...value(siteWide.node) } : null,
     custom: custom ? {
       ...value(custom),

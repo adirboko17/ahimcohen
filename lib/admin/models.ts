@@ -151,6 +151,7 @@ export type AdminStore = {
   automaticDiscountProductIds?: string[];
   noDiscountProductIds?: string[];
   featuredOfferIds?: string[];
+  manualOfferIds?: string[];
   saleCampaigns?: SaleCampaign[];
   cartRewards?: import("../cart-rewards").CartRewards;
   reviews: AdminReview[];

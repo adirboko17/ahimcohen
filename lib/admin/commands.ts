@@ -170,6 +170,14 @@ export async function saveAdmin(data: FormData): Promise<AdminSaveResult> {
         result.message = operation === "hide" ? "מבצע הכמות הוסתר באתר." : "מבצע הכמות מוצג שוב באתר.";
         return;
       }
+      if (section === "offers" && operation === "offers-page-product") {
+        const productId = required(data, "productId", 512);
+        const show = data.get("show") === "yes";
+        const rest = (store.manualOfferIds ?? []).filter((id) => id !== productId);
+        store.manualOfferIds = show ? [...rest, productId] : rest;
+        result.message = show ? "המוצר יוצג בעמוד המבצעים." : "המוצר הוסר מהתצוגה הידנית בעמוד המבצעים.";
+        return;
+      }
       if (section === "offers" && operation === "feature-order") {
         const ids = [...new Set(data.getAll("productId").map((entry) => textEntry(entry, 512)).filter(Boolean))];
         if (ids.length > 2000) throw new InvalidInput("אפשר לסדר עד 2,000 מוצרים בעמוד המבצעים.");
