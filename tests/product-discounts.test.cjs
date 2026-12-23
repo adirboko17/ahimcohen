@@ -196,3 +196,23 @@ test("invalid inputs and overlapping sale campaigns do not change prices", async
   await assert.rejects(save(20), /מבצע אחר/);
   assert.deepEqual(events, []);
 });
+
+test("a null variant connection requires confirmation that the product is outside the collection", async t => {
+  let member = false;
+  let validCollection = true;
+  t.mock.method(shopify, "adminGraphQL", async (query, vars) => {
+    assert.match(query, /inCollection\(id: \$collection\)/);
+    return { collection: validCollection ? { id: vars.collection } : null, product: { inCollection: member, eligible: null } };
+  });
+  const check = () => guard.waitForSaleExclusion(id, [collectionId], ["variant"], false);
+  await check();
+  validCollection = false;
+  await assert.rejects(check(), guard.SalePriceGuardError);
+  validCollection = true;
+  member = true;
+  const now = Date.now();
+  let tick = 0;
+  t.mock.method(Date, "now", () => now + 30000 * tick++);
+  t.mock.method(require("node:timers/promises"), "setTimeout", async () => {});
+  await assert.rejects(check(), guard.SalePriceGuardError);
+});

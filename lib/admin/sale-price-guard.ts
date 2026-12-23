@@ -14,7 +14,10 @@ type EligiblePage = {
   nodes: { id: string }[];
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
 };
-type ProductEligibility = { product: { eligible: EligiblePage | null } | null };
+type ProductEligibility = {
+  collection: { id: string } | null;
+  product: { inCollection: boolean; eligible: EligiblePage | null } | null;
+};
 
 async function setLease(ownerId: string, compareDigest: string | null, value: string) {
   const { metafieldsSet } = await adminGraphQL<{
@@ -49,15 +52,21 @@ async function hasEligibleVariant(productId: string, collectionId: string, varia
   for (;;) {
     const result: ProductEligibility = await adminGraphQL<ProductEligibility>(
       `query SalePriceEligibility($product: ID!, $collection: ID!, $after: String) {
+      collection(id: $collection) { id }
       product(id: $product) {
+        inCollection(id: $collection)
         eligible: variantsInCollection(collectionId: $collection, first: 100, after: $after) {
           nodes { id } pageInfo { hasNextPage endCursor }
         }
       }
     }`, { product: productId, collection: collectionId, after });
-    if (!result.product) throw new Error("Shopify did not return the product for rechecking discount eligibility");
+    if (!result.product || result.collection?.id !== collectionId) {
+      throw new SalePriceGuardError("לא ניתן לאמת את המוצר ואוסף ההנחה ב־Shopify. מחיר המבצע לא הוחל.");
+    }
     const { eligible: page } = result.product;
-    if (!page) throw new SalePriceGuardError("Shopify לא אישרה שהווריאציות הוחרגו מההנחה. מחיר המבצע לא הוחל.");
+    // Shopify can return null for product-scoped membership. Require a negative
+    // product membership check before treating that as a confirmed exclusion.
+    if (!page) return result.product.inCollection !== false;
     if (page.nodes.some(node => variants.has(node.id))) return true;
     if (!page.pageInfo.hasNextPage) return false;
     if (!page.pageInfo.endCursor || page.pageInfo.endCursor === after) throw new Error("Shopify did not return all eligible variations");
