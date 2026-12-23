@@ -190,14 +190,21 @@ async function saveVariantEdit(handle: string, product: EditableProduct, form: F
   return commitVariantPrices(handle, product, updatedVariants, allPrices);
 }
 
-async function commitVariantPrices(handle: string, product: EditableProduct, updatedVariants: VariantUpdate[], allPrices: boolean) {
-  if (!updatedVariants.length) return false;
+type SaleChecks = {
+  expected: EditableProduct;
+  collections: string[];
+  beforePublish?: () => Promise<void>;
+};
+
+async function commitVariantPrices(handle: string, product: EditableProduct, updatedVariants: VariantUpdate[], allPrices: boolean, checks?: SaleChecks) {
+  if (!updatedVariants.length && !checks) return false;
   if (updatedVariants.length > 250) throw new InvalidProductEdit("אפשר לעדכן עד 250 וריאציות בפעולה אחת. בחרו וריאציה בודדת.");
   const saleUpdates = new Set(updatedVariants.filter(update => update.compareAtPrice != null).map(update => update.id));
-  const collections = saleUpdates.size ? await saleExclusionCollections() : [];
+  const collections = [...new Set([...(saleUpdates.size ? await saleExclusionCollections() : []), ...(checks?.collections ?? [])])];
   if (!collections.length) {
-    await updateProductVariants(product.id, updatedVariants);
-    return true;
+    await checks?.beforePublish?.();
+    if (updatedVariants.length) await updateProductVariants(product.id, updatedVariants);
+    return updatedVariants.length > 0;
   }
 
   const saleVariants = product.variants.filter(row => saleUpdates.has(row.id));
@@ -208,7 +215,8 @@ async function commitVariantPrices(handle: string, product: EditableProduct, upd
     if (staged.length) {
       await updateProductVariants(product.id, staged.map(row => ({ id: row.id, compareAtPrice: row.price })));
     }
-    await waitForSaleExclusion(product.id, collections, [...saleUpdates], saleVariants.some(row => !isOnSale(row)));
+    const verify = checks?.collections.length ? product.variants.map(row => row.id) : [...saleUpdates];
+    await waitForSaleExclusion(product.id, collections, verify, saleVariants.some(row => !isOnSale(row)));
     const latest = await readEditableProduct(handle);
     const now = new Map(latest.variants.map(row => [row.id, row]));
     const before = new Map(product.variants.map(row => [row.id, row]));
@@ -223,8 +231,9 @@ async function commitVariantPrices(handle: string, product: EditableProduct, upd
     if (latest.id !== product.id || changed || (allPrices && (before.size !== now.size || [...before.keys()].some(id => !now.has(id))))) {
       throw new InvalidProductEdit("פרטי המוצר עודכנו בזמן ההמתנה. בחרו את המוצר מחדש לפני השמירה.");
     }
-    await updateProductVariants(product.id, updatedVariants);
-    return true;
+    await checks?.beforePublish?.();
+    if (updatedVariants.length) await updateProductVariants(product.id, updatedVariants);
+    return updatedVariants.length > 0;
   } catch (error) {
     if (staged.length) {
       try {
@@ -245,12 +254,19 @@ async function commitVariantPrices(handle: string, product: EditableProduct, upd
   }
 }
 
-export async function writeCompareAtSale(handle: string, desired: { id: string; price: string; compareAtPrice: string | null }[]) {
-  const product = await readEditableProduct(handle);
+export async function writeCompareAtSale(handle: string, desired: { id: string; price: string; compareAtPrice: string | null }[], checks?: SaleChecks) {
+  const product = checks?.expected ?? await readEditableProduct(handle);
   const wanted = new Map(desired.map(row => [row.id, row]));
   return withProductPriceEdit(product.id, async () => {
     const latest = await readEditableProduct(handle);
     if (latest.id !== product.id) throw new InvalidProductEdit("המוצר השתנה. נסו שוב.");
+    if (checks) {
+      const original = new Map(product.variants.map(row => [row.id, row]));
+      if (original.size !== latest.variants.length || latest.variants.some(row => {
+        const before = original.get(row.id);
+        return !before || before.price !== row.price || before.compareAtPrice !== row.compareAtPrice;
+      })) throw new InvalidProductEdit("מחירי המוצר השתנו בזמן העריכה. טענו אותו מחדש.");
+    }
     const updatedVariants = latest.variants.flatMap(row => {
       const next = wanted.get(row.id);
       if (!next || (row.price === next.price && (row.compareAtPrice ?? null) === next.compareAtPrice)) return [];
@@ -259,7 +275,7 @@ export async function writeCompareAtSale(handle: string, desired: { id: string; 
         metafields: [{ namespace: "ahim_admin", key: "manual_price", type: "boolean", value: "true" }],
       }];
     });
-    return commitVariantPrices(handle, latest, updatedVariants, false);
+    return commitVariantPrices(handle, latest, updatedVariants, !!checks, checks);
   });
 }
 

@@ -118,6 +118,7 @@ export type SaleCampaignVariant = {
 };
 export type SaleCampaign = {
   id: string;
+  productEditor?: boolean;
   requestId: string;
   title: string;
   unit: "percent" | "fixed";
@@ -160,6 +161,13 @@ export type AdminStore = {
   heroes: AdminHero[];
   activeHero: string;
 };
+
+export function siteDiscountExclusions(store: AdminStore) {
+  const excluded = new Set(store.automaticDiscountProductIds ?? []);
+  for (const id of store.noDiscountProductIds ?? []) excluded.add(id);
+  for (const sale of store.saleCampaigns ?? []) if (sale.productEditor) excluded.add(sale.productId);
+  return excluded;
+}
 
 export function visibleQuantityOffers(store: AdminStore) {
   const hidden = new Set(store.hiddenQuantityOffers);

@@ -170,6 +170,7 @@ export async function updateSaleCampaign(form: FormData) {
   const id = text(form, "id", 80);
   const current = (await readAdminStore()).saleCampaigns?.find(item => item.id === id);
   if (!current) throw new InvalidSaleCampaign("מחיר המבצע לא נמצא.");
+  if (current.productEditor) throw new InvalidSaleCampaign("יש לשנות את ההנחה במסך עריכת מוצרים.");
   const offer = readSaleForm(form);
   const target = await promotionTarget(form);
   const productId = target.scope === "product" ? text(form, "productId", 255) : "";
@@ -193,6 +194,7 @@ export async function updateSaleCampaign(form: FormData) {
 export async function deleteSaleCampaign(id: string) {
   const campaign = (await readAdminStore()).saleCampaigns?.find(item => item.id === id);
   if (!campaign) throw new InvalidSaleCampaign("מחיר המבצע לא נמצא.");
+  if (campaign.productEditor) throw new InvalidSaleCampaign("יש להסיר את ההנחה במסך עריכת מוצרים.");
   await restoreVariants(campaign.variants);
   await changeAdminStore(store => {
     store.saleCampaigns = (store.saleCampaigns ?? []).filter(item => item.id !== id);

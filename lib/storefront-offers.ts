@@ -1,4 +1,4 @@
-import { bundleCartProductId, publishedQuantityBundles, publishedQuantityOffers, visibleQuantityOffers,
+import { bundleCartProductId, publishedQuantityBundles, publishedQuantityOffers, siteDiscountExclusions, visibleQuantityOffers,
   type AdminStore, type FeaturedQuantityBundle, type PublishedQuantityOffer } from "./admin/models";
 import { isProductSoldOut, productSubcategories, type Product } from "./catalog";
 import { managedQuantityOffer, quantityOffer, type QuantityOffer } from "./quantity-offers";
@@ -64,7 +64,7 @@ export function offersPageSettings(store: AdminStore): OfferSettings {
     offerPagePromotions,
     hiddenOfferProductIds: [...hidden],
     offerBundleIds: store.bundles.flatMap(bundle => bundle.bundleProductId ? [bundle.bundleProductId] : []),
-    ownedAutomaticProductIds: store.automaticDiscountProductIds ?? [],
+    ownedAutomaticProductIds: [...siteDiscountExclusions(store)],
     featuredOfferIds: store.featuredOfferIds ?? [],
     manualOfferIds: store.manualOfferIds ?? [],
   };

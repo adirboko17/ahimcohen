@@ -79,7 +79,7 @@ function ProductEditor({ handle, onDeleted }: { handle: string; onDeleted: (mess
     </section>
     {variant && <section className="admin-panel admin-editor" aria-labelledby="product-price-title">
       <header className="admin-bundle-editor-header"><h2 id="product-price-title">מחיר ומק״ט</h2></header>
-      <AdminForm key={variant.id} section="edit-product" operation="variant" endpoint={endpoint} onSaved={reload}
+      <AdminForm key={JSON.stringify([variant.id, regular, sale])} section="edit-product" operation="variant" endpoint={endpoint} onSaved={reload}
         onPendingChange={setSaving} submitLabel="שמירת מחיר ומק״ט">
         {identity}
         <input type="hidden" name="variantId" value={variant.id} />
@@ -101,7 +101,7 @@ function ProductEditor({ handle, onDeleted }: { handle: string; onDeleted: (mess
       </AdminForm>
       {saving && <p className="admin-hint" role="status">שמירת מחיר מבצע עשויה לקחת כדקה עד ש־Shopify מעדכנת את הזכאות להנחות.</p>}
     </section>}
-    <ProductDiscountEditor handle={handle} />
+    <ProductDiscountEditor handle={handle} onSaved={reload} />
     <ProductVariationEditor product={product} handle={handle} onSaved={reload} />
   </>;
 }
@@ -114,7 +114,7 @@ function discountText(value: { unit: "percent" | "fixed"; amount: string } | nul
   return value.unit === "percent" ? `${value.amount}%` : `${value.amount} ₪ ליחידה`;
 }
 
-function ProductDiscountEditor({ handle }: { handle: string }) {
+function ProductDiscountEditor({ handle, onSaved }: { handle: string; onSaved: () => void }) {
   const [discount, setDiscount] = useState<Discount>();
   const [mode, setMode] = useState<Discount["mode"]>("site");
   const [error, setError] = useState("");
@@ -155,7 +155,7 @@ function ProductDiscountEditor({ handle }: { handle: string }) {
     : discount.mode === "none" ? "ללא הנחה" : site ? `${site} מההנחה הכללית` : "אין כרגע הנחה כללית פעילה";
   return <section className="admin-panel admin-editor" aria-labelledby="product-discount-title">
     {title}
-    <AdminForm key={revision} section="edit-product" operation="discount" endpoint={discountEndpoint} onSaved={reload} submitLabel="שמירת ההנחה">
+    <AdminForm key={revision} section="edit-product" operation="discount" endpoint={discountEndpoint} onSaved={() => { reload(); onSaved(); }} submitLabel="שמירת ההנחה">
       <input type="hidden" name="handle" value={handle} />
       <p className="admin-hint">
         {discount.siteWide ? `ההנחה הכללית באתר: ${discount.siteWide.title} (${site}).` : "אין כרגע הנחה אוטומטית פעילה על כל האתר."}

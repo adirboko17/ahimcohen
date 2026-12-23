@@ -104,14 +104,14 @@ test("regular and sale prices always refer to the variant pictured", () => {
 function loadRoute(loadStorefrontCatalog, priceOffers = []) {
   const commerce = load("lib/admin/commerce.ts", {
     "server-only": {}, "@/lib/shopify/load-catalog": {}, "./storage": {},
-    "./models": { visibleQuantityOffers: () => [] },
+    "./models": load("lib/admin/models.ts", {}),
     "./labels": { productLabelResolver: () => () => undefined },
     "./price-offers": load("lib/admin/price-offers.ts", { "@/lib/catalog": {} }),
   });
   return load("app/feeds/meta.csv/route.ts", {
     "@/lib/meta-catalog": feed,
     "@/lib/admin/commerce": commerce,
-    "@/lib/admin/storage": { readAdminStore: async () => ({ labels: [], bundles: [], priceOffers }) },
+    "@/lib/admin/storage": { readAdminStore: async () => ({ labels: [], bundles: [], offers: [], priceOffers }) },
     "@/lib/shopify/storefront-catalog": { loadStorefrontCatalog },
   });
 }

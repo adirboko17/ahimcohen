@@ -57,8 +57,9 @@ async function hasEligibleVariant(productId: string, collectionId: string, varia
     }`, { product: productId, collection: collectionId, after });
     if (!result.product) throw new Error("Shopify did not return the product for rechecking discount eligibility");
     const { eligible: page } = result.product;
-    if (page?.nodes.some(node => variants.has(node.id))) return true;
-    if (!page?.pageInfo.hasNextPage) return false;
+    if (!page) throw new SalePriceGuardError("Shopify לא אישרה שהווריאציות הוחרגו מההנחה. מחיר המבצע לא הוחל.");
+    if (page.nodes.some(node => variants.has(node.id))) return true;
+    if (!page.pageInfo.hasNextPage) return false;
     if (!page.pageInfo.endCursor || page.pageInfo.endCursor === after) throw new Error("Shopify did not return all eligible variations");
     after = page.pageInfo.endCursor;
   }

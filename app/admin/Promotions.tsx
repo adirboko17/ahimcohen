@@ -59,7 +59,8 @@ export async function Promotions({ create, editId, cursor }: { create: boolean; 
             </div>
             <span className="admin-status" data-active="true">פעיל</span>
           </div>
-          <PromotionActions id={campaign.id} title={campaign.title} canRefreshCategory={false} canEnd={false} />
+          {campaign.productEditor ? <Link className="btn btn-line" prefetch={false} href={`/admin?tab=edit-product&product=${encodeURIComponent(campaign.productId)}`}>עריכה</Link>
+            : <PromotionActions id={campaign.id} title={campaign.title} canRefreshCategory={false} canEnd={false} />}
         </li>)}
         {rows.map(row => <li className="admin-record admin-coupon" key={row.id}>
           <div className="admin-record-main">

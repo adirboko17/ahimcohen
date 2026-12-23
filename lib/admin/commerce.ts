@@ -2,7 +2,7 @@ import "server-only";
 import type { Product } from "@/lib/catalog";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
 import type { CartLineDraft } from "@/lib/shopify/types";
-import { visibleQuantityOffers, type AdminStore } from "./models";
+import { siteDiscountExclusions, visibleQuantityOffers, type AdminStore } from "./models";
 import { readAdminStore } from "./storage";
 import { productLabelResolver } from "./labels";
 import { applyPriceOffers } from "./price-offers";
@@ -28,7 +28,7 @@ export function applyAdminProducts(products: Product[], store: AdminStore): Prod
     if (!offer && !label) return product;
     return { ...product, ...(offer ? { deal: [offer.quantity, offer.total] as [number, number] } : {}), promoLabel: label };
   });
-  return applyPriceOffers(labeled, priceOffers, bundleIds, new Set(store.automaticDiscountProductIds ?? []));
+  return applyPriceOffers(labeled, priceOffers, bundleIds, siteDiscountExclusions(store));
 }
 
 export async function managedDiscountCodes(drafts: CartLineDraft[]) {
