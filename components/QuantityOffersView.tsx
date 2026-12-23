@@ -13,6 +13,19 @@ import { PromotionBadge } from "./PromotionBadge";
 import { IconBag, IconFilter, IconTag } from "./icons";
 import { ProductTile } from "./ProductTile";
 
+export function rankFeaturedOffers<T>(items: T[], featured: readonly string[] | undefined, id: (item: T) => string) {
+  if (!featured?.length) return items;
+  const rank = new Map(featured.map((value, index) => [value, index]));
+  return items.slice().sort((a, b) => (rank.get(id(a)) ?? featured.length) - (rank.get(id(b)) ?? featured.length));
+}
+
+export function OfferTile({ deal, options = deal.options ?? [deal], priority }: { deal: ProductPromotion; options?: StorefrontOffer[]; priority: boolean }) {
+  return deal.options
+    ? <BundleTile options={options} priority={priority} />
+    : <ProductTile p={{ ...deal.product, price: deal.price, was: deal.regular, deal: undefined }}
+        imageSrc={deal.saleVariant?.image} selectedColor={deal.saleVariant?.color} selectedSize={deal.saleVariant?.size} priority={priority} />;
+}
+
 function BundleTile({ options, priority }: { options: StorefrontOffer[]; priority: boolean }) {
   const { product, title, href, saleVariant } = options[0];
   const image = saleVariant?.image ?? product.imgs?.[0];
@@ -33,7 +46,7 @@ function purchaseLabel({ bundle }: StorefrontOffer) {
   return bundle ? `${bundle.quantity} ${bundle.quantityLabel}` : "יחידה אחת";
 }
 
-function OffersCatalog({ offers }: { offers: ProductPromotion[] }) {
+function OffersCatalog({ offers, featured = [] }: { offers: ProductPromotion[]; featured?: readonly string[] }) {
   const [quantity, setQuantity] = useState("");
   const [brand, setBrand] = useState("");
   const [sort, setSort] = useState("featured");
@@ -41,7 +54,7 @@ function OffersCatalog({ offers }: { offers: ProductPromotion[] }) {
   const brands = new Set<string>();
   const quantities = new Map<string, number>();
   const visible = [];
-  for (const deal of offers) {
+  for (const deal of sort === "featured" ? rankFeaturedOffers(offers, featured, deal => deal.product.id) : offers) {
     const name = canonicalBrandName(deal.product.brand);
     if (name) brands.add(name);
     const tiers = deal.options ?? [deal];
@@ -90,10 +103,7 @@ function OffersCatalog({ offers }: { offers: ProductPromotion[] }) {
         <div className="offers-results">
           <div className="sort-row desk"><label>מיון {sorting}</label></div>
           {visible.length ? <div className="product-grid">
-            {visible.map(({ deal, options }, index) => deal.options
-              ? <BundleTile key={deal.product.id} options={options} priority={index < 2} />
-              : <ProductTile key={deal.product.id} p={{ ...deal.product, price: deal.price, was: deal.regular, deal: undefined }}
-                  imageSrc={deal.saleVariant?.image} selectedColor={deal.saleVariant?.color} selectedSize={deal.saleVariant?.size} priority={index < 2} />)}
+            {visible.map(({ deal, options }, index) => <OfferTile key={deal.product.id} deal={deal} options={options} priority={index < 2} />)}
           </div> : <div className="empty"><p>אין מבצעים שמתאימים לסינון שבחרת.</p><button type="button" className="btn" onClick={clear}>ניקוי המסננים</button></div>}
         </div>
       </div>
@@ -112,7 +122,7 @@ export function QuantityOffersView({ showProductDiscounts = false, ...settings }
   const title = showProductDiscounts ? "המבצעים שלנו" : "מבצעי כמות";
   return <main className="quantity-page wrap">
     <div className="crumbs"><Link href="/">בית</Link><span>/</span><span className="now">{title}</span></div>
-    {showProductDiscounts ? <OffersCatalog offers={[...discounted, ...bundles]} /> : <>
+    {showProductDiscounts ? <OffersCatalog offers={[...discounted, ...bundles]} featured={settings.featuredOfferIds} /> : <>
       <header className="quantity-hero">
         <div className="quantity-hero-copy">
           <span className="quantity-eyebrow">לעבודה. לצוות. לכמות.</span>

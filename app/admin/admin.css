@@ -1146,3 +1146,17 @@ div.admin-product-suggestions { padding: 14px; color: var(--muted); }
 .cart-rewards-gift-product { flex: 1 1 100%; }
 .cart-rewards-preview { flex: 1 1 140px; align-self: center; font-weight: 700; }
 .cart-rewards-add { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; }
+
+.offers-arrange-grid { margin-top: 16px; }
+.offers-arrange-card { position: relative; min-width: 0; }
+.offers-arrange-card .quick { display: none; }
+.offers-arrange-cover { position: absolute; inset: 0; z-index: 2; cursor: grab; }
+.offers-arrange-card[data-dragging="true"] { opacity: .5; }
+.offers-arrange-card[data-dragging="true"] .offers-arrange-cover { cursor: grabbing; outline: 2px dashed var(--ink); outline-offset: 2px; }
+.offers-arrange-tools { position: absolute; z-index: 3; top: 8px; inset-inline-end: 8px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.offers-arrange-tools button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 10px;
+  border: 1px solid var(--ink); background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.offers-arrange-tools .offers-arrange-handle { background: var(--yellow); cursor: grab; touch-action: none; }
+.offers-arrange-tools button:disabled { opacity: .55; cursor: wait; }

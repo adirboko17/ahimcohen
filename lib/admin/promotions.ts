@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { cache } from "react";
 import { adminGraphQL } from "@/lib/shopify/admin-bundles";
 import { loadShopCatalog } from "@/lib/shopify/load-catalog";
@@ -166,10 +167,12 @@ async function ownedAutomaticProductIds(skipId?: string) {
   return [...ids];
 }
 
-async function syncOwnDiscountTags(skipId?: string, includeIds: string[] = []) {
-  const shopifyIds = [...new Set([...(await ownedAutomaticProductIds(skipId)), ...includeIds])];
+async function syncOwnDiscountTags(skipId?: string, includeIds: string[] = [], noDiscountIds?: string[]) {
+  const [{ products }, store] = await Promise.all([loadShopCatalog(), readAdminStore()]);
+  const excluded = new Set(noDiscountIds ?? store.noDiscountProductIds ?? []);
+  const withoutDiscount = products.flatMap(product => excluded.has(product.id) && product.shopifyProductId ? [product.shopifyProductId] : []);
+  const shopifyIds = [...new Set([...(await ownedAutomaticProductIds(skipId)), ...includeIds, ...withoutDiscount])];
   await syncTaggedProducts(ownDiscountTag, shopifyIds);
-  const { products } = await loadShopCatalog();
   const wanted = new Set(shopifyIds);
   const catalogIds = products.flatMap(product => product.shopifyProductId && wanted.has(product.shopifyProductId) ? [product.id] : []).sort();
   await changeAdminStore(store => {
@@ -573,4 +576,112 @@ export async function endPromotion(id: string) {
     const offer = store.priceOffers?.find(item => item.id === id);
     if (offer) offer.active = false;
   }).catch(error => console.error("Could not hide the ended promotion price", error));
+}
+
+export type ProductDiscountMode = "site" | "none" | "custom";
+
+async function productDiscounts(shopifyProductId: string) {
+  let siteWide: { node: DiscountNode; exclusions: boolean } | undefined;
+  const own: DiscountNode[] = [];
+  let after: string | null = null;
+  for (;;) {
+    const { nodes, pageInfo } = await readDiscounts(`tag:${tag}`, 50, after, true);
+    for (const node of nodes) {
+      const { discount } = node;
+      if (discount.__typename !== "DiscountAutomaticBasic" || !["ACTIVE", "SCHEDULED"].includes(discount.status) || !discount.tags?.includes(tag)) continue;
+      const items = discount.customerGets?.items;
+      if (!items) continue;
+      if (items.allItems || items.__typename === "AllDiscountItems") {
+        siteWide ??= { node, exclusions: false };
+        continue;
+      }
+      const products = items.products?.nodes ?? [];
+      const collections = items.collections?.nodes ?? [];
+      if (products.length === 1 && !collections.length) {
+        if (products[0].id === shopifyProductId) own.push(node);
+        continue;
+      }
+      const handle = collections.length === 1 && !products.length ? collections[0].handle : "";
+      if (!eligibilityHandle.test(handle)) continue;
+      const meta = (await findPromotionEligibility(handle))?.metadata?.jsonValue;
+      if (meta?.scope === "all") siteWide ??= { node, exclusions: true };
+      else if (meta?.productId === shopifyProductId) own.push(node);
+    }
+    if (!pageInfo.hasNextPage) break;
+    if (!pageInfo.endCursor || pageInfo.endCursor === after) throw new InvalidPromotion("לא הצלחנו לקרוא את כל ההנחות האוטומטיות. נסו שוב.");
+    after = pageInfo.endCursor;
+  }
+  return { siteWide, own };
+}
+
+async function catalogProduct(handle: string) {
+  const { products } = await loadShopCatalog();
+  const product = products.find(item => item.id === handle);
+  if (!product?.shopifyProductId || !productId.test(product.shopifyProductId)) throw new InvalidPromotion("בחרו מוצר זמין מהקטלוג.");
+  return { ...product, shopifyProductId: product.shopifyProductId };
+}
+
+function sameDiscount(left: string, right: string) {
+  return left.split("/").at(-1) === right.split("/").at(-1);
+}
+
+export async function readProductDiscount(handle: string) {
+  const product = await catalogProduct(handle);
+  const [{ siteWide, own }, store] = await Promise.all([productDiscounts(product.shopifyProductId), readAdminStore()]);
+  const [custom] = own;
+  const value = (node: DiscountNode): { unit: "percent" | "fixed"; amount: string } =>
+    node.discount.customerGets ? amountText(node.discount.customerGets.value) : { unit: "percent", amount: "" };
+  const mode: ProductDiscountMode = custom ? "custom" : store.noDiscountProductIds?.includes(handle) ? "none" : "site";
+  return {
+    mode,
+    siteWide: siteWide ? { title: siteWide.node.discount.title, exclusions: siteWide.exclusions, ...value(siteWide.node) } : null,
+    custom: custom ? {
+      ...value(custom),
+      label: store.priceOffers?.find(offer => sameDiscount(offer.id, custom.id))?.label ?? "",
+    } : null,
+  };
+}
+
+export async function saveProductDiscount(form: FormData) {
+  const handle = field(form, "handle", 255);
+  const mode = form.get("mode");
+  if (mode !== "site" && mode !== "none" && mode !== "custom") throw new InvalidPromotion("בחרו איזו הנחה תחול על המוצר.");
+  const product = await catalogProduct(handle);
+  const { siteWide, own } = await productDiscounts(product.shopifyProductId);
+  if (mode === "none" && siteWide && !siteWide.exclusions) {
+    throw new InvalidPromotion("ההנחה הכללית נוצרה לפני שהיה אפשר להוציא ממנה מוצרים. פתחו אותה במסך המבצעים ושמרו אותה פעם אחת, ואז נסו שוב.");
+  }
+  let noDiscountIds: string[] = [];
+  await changeAdminStore(store => {
+    const rest = (store.noDiscountProductIds ?? []).filter(id => id !== handle);
+    store.noDiscountProductIds = mode === "none" ? [...rest, handle] : rest;
+    noDiscountIds = store.noDiscountProductIds;
+  });
+  if (mode === "custom") {
+    const amount = field(form, "amount", 11);
+    const offer = new FormData();
+    for (const [key, value] of Object.entries({
+      method: "automatic", unit: "percent", amount, scope: "product", productId: handle, showOnProducts: "on",
+      offerLabel: field(form, "label", 60) || `${amount}% הנחה`,
+    })) offer.set(key, value);
+    const [current, ...extra] = own;
+    for (const node of extra) await deletePromotion(node.id);
+    if (current) {
+      const draft = await readPromotionDraft(current.id);
+      offer.set("id", current.id);
+      offer.set("title", draft.title);
+      if (draft.excludeBundles) offer.set("excludeBundles", "on");
+      if (draft.excludeSale) offer.set("excludeSale", "on");
+      if (draft.showOnOffers) offer.set("showOnOffers", "on");
+      await updatePromotion(offer);
+    } else {
+      offer.set("requestId", randomUUID());
+      offer.set("title", `הנחה מיוחדת · ${product.name}`.slice(0, 100));
+      offer.set("showOnOffers", "on");
+      await createPromotion(offer);
+    }
+  } else {
+    for (const node of own) await deletePromotion(node.id);
+  }
+  await syncOwnDiscountTags(undefined, mode === "custom" ? [product.shopifyProductId] : [], noDiscountIds);
 }

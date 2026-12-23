@@ -149,6 +149,8 @@ export type AdminStore = {
   labels: AdminLabel[];
   priceOffers?: PriceOffer[];
   automaticDiscountProductIds?: string[];
+  noDiscountProductIds?: string[];
+  featuredOfferIds?: string[];
   saleCampaigns?: SaleCampaign[];
   cartRewards?: import("../cart-rewards").CartRewards;
   reviews: AdminReview[];

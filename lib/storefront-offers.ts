@@ -23,6 +23,7 @@ export type OfferSettings = {
   hiddenOfferProductIds?: readonly string[];
   offerBundleIds?: readonly string[];
   ownedAutomaticProductIds?: readonly string[];
+  featuredOfferIds?: readonly string[];
 };
 
 export type StorefrontOffer = {
@@ -63,6 +64,7 @@ export function offersPageSettings(store: AdminStore): OfferSettings {
     hiddenOfferProductIds: [...hidden],
     offerBundleIds: store.bundles.flatMap(bundle => bundle.bundleProductId ? [bundle.bundleProductId] : []),
     ownedAutomaticProductIds: store.automaticDiscountProductIds ?? [],
+    featuredOfferIds: store.featuredOfferIds ?? [],
   };
 }
 

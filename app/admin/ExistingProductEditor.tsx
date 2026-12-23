@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AdminForm, AdminProductField, sendAdminCommand } from "@/components/AdminControls";
 import { ProductVariationEditor } from "./ProductVariationEditor";
 import type { readEditableProduct } from "@/lib/admin/edit-product";
+import type { readProductDiscount } from "@/lib/admin/promotions";
 
 type Product = Awaited<ReturnType<typeof readEditableProduct>>;
 const endpoint = "/admin/products/edit";
@@ -100,8 +101,83 @@ function ProductEditor({ handle, onDeleted }: { handle: string; onDeleted: (mess
       </AdminForm>
       {saving && <p className="admin-hint" role="status">שמירת מחיר מבצע עשויה לקחת כדקה עד ש־Shopify מעדכנת את הזכאות להנחות.</p>}
     </section>}
+    <ProductDiscountEditor handle={handle} />
     <ProductVariationEditor product={product} handle={handle} onSaved={reload} />
   </>;
+}
+
+type Discount = Awaited<ReturnType<typeof readProductDiscount>>;
+const discountEndpoint = "/admin/products/discount";
+
+function discountText(value: { unit: "percent" | "fixed"; amount: string } | null) {
+  if (!value?.amount) return "";
+  return value.unit === "percent" ? `${value.amount}%` : `${value.amount} ₪ ליחידה`;
+}
+
+function ProductDiscountEditor({ handle }: { handle: string }) {
+  const [discount, setDiscount] = useState<Discount>();
+  const [mode, setMode] = useState<Discount["mode"]>("site");
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(`${discountEndpoint}?handle=${encodeURIComponent(handle)}`, { signal: controller.signal });
+        const data = await response.json() as { message?: string; discount?: Discount };
+        if (controller.signal.aborted) return;
+        if (!response.ok || !data.discount) throw new Error(data.message || "טעינת ההנחה נכשלה.");
+        setDiscount(data.discount);
+        setMode(data.discount.mode);
+        setError("");
+      } catch (error) {
+        if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "טעינת ההנחה נכשלה.");
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [handle, revision]);
+
+  const reload = () => setRevision(current => current + 1);
+  const title = <header className="admin-bundle-editor-header"><h2 id="product-discount-title">הנחה על המוצר</h2></header>;
+  if (error) return <section className="admin-panel admin-editor" aria-labelledby="product-discount-title">
+    {title}
+    <div className="admin-fields">
+      <p className="admin-feedback" role="alert">{error}</p>
+      <div><button className="btn btn-line" type="button" onClick={reload}>ניסיון נוסף</button></div>
+    </div>
+  </section>;
+  if (!discount) return <p className="admin-hint" role="status">טוענים את ההנחה של המוצר…</p>;
+  const site = discountText(discount.siteWide);
+  const custom = discount.custom?.unit === "percent" ? discount.custom.amount : "";
+  const current = discount.mode === "custom" ? `הנחה מיוחדת של ${discountText(discount.custom)}`
+    : discount.mode === "none" ? "ללא הנחה" : site ? `${site} מההנחה הכללית` : "אין כרגע הנחה כללית פעילה";
+  return <section className="admin-panel admin-editor" aria-labelledby="product-discount-title">
+    {title}
+    <AdminForm key={revision} section="edit-product" operation="discount" endpoint={discountEndpoint} onSaved={reload} submitLabel="שמירת ההנחה">
+      <input type="hidden" name="handle" value={handle} />
+      <p className="admin-hint">
+        {discount.siteWide ? `ההנחה הכללית באתר: ${discount.siteWide.title} (${site}).` : "אין כרגע הנחה אוטומטית פעילה על כל האתר."}
+        {" "}ההנחה על המוצר עכשיו: <strong>{current}</strong>
+      </p>
+      <label className="field">איזו הנחה תחול על המוצר<select name="mode" value={mode} onChange={event => setMode(event.target.value as Discount["mode"])}>
+        <option value="site">{site ? `משתתף בהנחה הכללית (${site})` : "משתתף בהנחה הכללית"}</option>
+        <option value="none">ללא הנחה</option>
+        <option value="custom">הנחה מיוחדת במקום ההנחה הכללית</option>
+      </select></label>
+      {mode === "custom" && <div className="admin-field-pair">
+        <label className="field">אחוז הנחה<input type="number" dir="ltr" name="amount" min="0.01" max="100" step="0.01"
+          defaultValue={custom} required /></label>
+        <label className="field">טקסט התווית<input name="label" maxLength={60} defaultValue={discount.custom?.label}
+          placeholder="לדוגמה: 25% הנחה" /></label>
+      </div>}
+      {mode === "none" && discount.siteWide && !discount.siteWide.exclusions && <p className="admin-feedback" role="alert">
+        ההנחה הכללית נוצרה לפני שהיה אפשר להוציא ממנה מוצרים. פתחו אותה במסך המבצעים ושמרו אותה פעם אחת, ואז חזרו לכאן.
+      </p>}
+      <p className="admin-hint">הנחה מיוחדת מחליפה את ההנחה הכללית ולא מתווספת עליה. המחיר המוזל והתווית מוצגים באתר, וההנחה חלה גם בקופה. השינוי בקופה עשוי לקחת כדקה.</p>
+    </AdminForm>
+  </section>;
 }
 
 function DeleteProductButton({ productId, title, handle, onDeleted }: { productId: string; title: string; handle: string; onDeleted: (message: string) => void }) {
