@@ -32,9 +32,20 @@ async function requestBundleMappings(sourceProductId?: string, db?: ReturnType<t
   endpoint.searchParams.set("shop_domain", `eq.${shopDomain()}`);
   if (sourceProductId) endpoint.searchParams.set("source_product_id", `eq.${sourceProductId}`);
   endpoint.searchParams.set("select", "source_product_id,shopify_product_id,revision,variants");
-  const response = await fetch(endpoint, { headers, cache: "no-store", signal: AbortSignal.timeout(4000) });
-  if (!response.ok) throw new Error("לא ניתן לקרוא את מיפוי הבאנדלים ב־Supabase. בדקו את החיבור והמיגרציה.");
-  return await response.json() as BundleMapping[];
+  async function read(signal: AbortSignal): Promise<BundleMapping[]> {
+    const response = await fetch(endpoint, { headers, cache: "no-store", signal });
+    if (!response.ok) throw new Error(`לא ניתן לקרוא את מיפוי הבאנדלים ב־Supabase (HTTP ${response.status}). בדקו את החיבור והמיגרציה.`);
+    return response.json();
+  }
+
+  // Retry a timed-out GET once, inside the cache refresh, including timeouts while reading the body.
+  const signal = AbortSignal.timeout(4000);
+  try {
+    return await read(signal);
+  } catch (error) {
+    if (!signal.aborted) throw error;
+    return read(AbortSignal.timeout(2000));
+  }
 }
 
 export function fetchBundleMappings(sourceProductId?: string) {

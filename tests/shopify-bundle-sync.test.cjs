@@ -112,6 +112,44 @@ test("Supabase mapping requests use the server secret and scope each row to the 
   assert.deepEqual(invalidated, ["bundle-mappings"]);
 });
 
+function mappingReader(request) {
+  return load("lib/admin/bundle-mapping.ts", {
+    "server-only": {}, "@/lib/shopify/config": { shopDomain: () => "test.myshopify.com" },
+    "next/cache": { unstable_cache: fn => fn },
+    "./database": { adminDatabase: () => ({ base: new URL("https://example.supabase.co"), key: "sb_secret_mock" }) },
+  }, request);
+}
+
+test("a timed-out bundle cache refresh retries with a fresh signal and keeps the last good result on repeated timeouts", async t => {
+  const signals = [];
+  const row = { source_product_id: "shirt", variants: [] };
+  const timeout = new DOMException("Timed out", "TimeoutError");
+  t.mock.method(AbortSignal, "timeout", () => signals.length === 1 ? new AbortController().signal : AbortSignal.abort(timeout));
+  const mappings = mappingReader(async (url, { signal }) => {
+    signals.push(signal);
+    signal.throwIfAborted();
+    return Response.json([row]);
+  });
+  assert.deepEqual(await mappings.readBundleMappings(), [row]);
+  assert.equal(signals.length, 2);
+  assert.deepEqual(await mappings.readBundleMappings(), [row]);
+  assert.equal(signals.length, 4);
+  await assert.rejects(mappings.fetchBundleMappings("shirt"), { name: "TimeoutError" });
+  assert.equal(signals.length, 6);
+});
+
+test("bundle mapping permission errors and timed-out writes are never retried", async () => {
+  const methods = [];
+  const mappings = mappingReader(async (url, init) => {
+    methods.push(init.method ?? "GET");
+    if (init.method === "POST") throw new DOMException("Timed out", "TimeoutError");
+    return new Response(null, { status: 403 });
+  });
+  await assert.rejects(mappings.readBundleMappings(), /Supabase/);
+  await assert.rejects(mappings.saveBundleMapping({ source_product_id: "shirt", variants: [] }), { name: "TimeoutError" });
+  assert.deepEqual(methods, ["GET", "POST"]);
+});
+
 test("the isolated storefront preview reads saved bundles and mappings without enabling writes", async () => {
   const env = { NODE_ENV: "development", CATALOG_PREVIEW_ENV_FILE: "preview.env" };
   const tier = { id: "pair", name: "Pair", items: [["shirt", 2]], total: 140, active: true, sourceVariantIds: ["shirt-m"] };
