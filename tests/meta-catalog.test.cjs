@@ -16,6 +16,7 @@ function load(file, imports) {
 const feed = load("lib/meta-catalog.ts", {
   "./brands": load("lib/brands.ts", {}),
   "./catalog": { productSubcategories: (p, id) => p.categorySubs[id] ?? [] },
+  "./discount-percent": load("lib/discount-percent.ts", {}),
   "./storefront-seo": { storefrontProductPath: id => "/p/" + encodeURIComponent(id), storefrontUrl: path => "https://www.ahim-cohen.co.il" + path },
 });
 const categories = [
@@ -71,10 +72,13 @@ test("discount labels match the two exported prices without rounding up or leaki
     return row.split(",").at(-1);
   };
   assert.equal(label(199, 179.1, 179.1), "10%");
-  assert.equal(label(85, 69, 69), "18.82%");
-  assert.equal(label(2.99, 2.69, 2.69), "10.03%");
-  assert.equal(label(1, undefined, undefined, 3), "66.66%");
-  assert.equal(label(99, 89.1, 89.1, 120), "25.75%");
+  assert.equal(label(279.9, 237.92, 237.92), "15%");
+  assert.equal(label(299.9, 254.92, 254.92), "15%");
+  assert.equal(label(279.9, 237.93, 237.93), "14%");
+  assert.equal(label(85, 69, 69), "18%");
+  assert.equal(label(2.99, 2.69, 2.69), "10%");
+  assert.equal(label(1, undefined, undefined, 3), "66%");
+  assert.equal(label(99, 89.1, 89.1, 120), "25%");
   assert.equal(label(99, 80), "");
   assert.equal(label(99, 98.999, 98.999), "");
   assert.equal(label(99), "");

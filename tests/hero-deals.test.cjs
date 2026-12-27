@@ -15,11 +15,19 @@ function load(file, dependencies = {}) {
 const quantity = load('../lib/quantity-offers.ts');
 const models = load('../lib/admin/models.ts');
 const catalog = load('../lib/catalog.ts', { './colors': {}, './category-placement': load('../lib/category-placement.ts') });
-const { storefrontOffers, storefrontOfferSettings, markStorefrontPromotions } = load('../lib/storefront-offers.ts', {
+const { offerPercentage, storefrontOffers, storefrontOfferSettings, markStorefrontPromotions } = load('../lib/storefront-offers.ts', {
   './admin/models': models, './catalog': catalog, './quantity-offers': quantity,
+  './discount-percent': load('../lib/discount-percent.ts'),
 });
 const { heroDeals } = load('../lib/hero-deals.ts');
 const product = extra => ({ id: 'shirt', name: 'חולצה', price: 89, ...extra });
+
+test('a discount percentage ignores agora rounding without overstating other savings', () => {
+  assert.equal(offerPercentage({ regular: 279.9, price: 237.92 }), 15);
+  assert.equal(offerPercentage({ regular: 299.9, price: 254.92 }), 15);
+  assert.equal(offerPercentage({ regular: 100, price: 90 }), 10);
+  assert.equal(offerPercentage({ regular: 85, price: 69 }), 18);
+});
 
 test('a purchase of two and a single-product discount preserve their own prices and links', () => {
   const id = 'חולצה/א';

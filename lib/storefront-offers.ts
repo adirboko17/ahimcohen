@@ -1,6 +1,7 @@
 import { bundleCartProductId, publishedQuantityBundles, publishedQuantityOffers, siteDiscountExclusions, visibleQuantityOffers,
   type AdminStore, type FeaturedQuantityBundle, type PublishedQuantityOffer } from "./admin/models";
 import { isProductSoldOut, productSubcategories, type Product } from "./catalog";
+import { wholeDiscountPercent } from "./discount-percent";
 import { managedQuantityOffer, quantityOffer, type QuantityOffer } from "./quantity-offers";
 
 export type OfferPagePromotion = {
@@ -222,5 +223,5 @@ export function markStorefrontPromotions(products: Product[], settings: OfferSet
 }
 
 export function offerPercentage({ price, regular }: StorefrontOffer) {
-  return Math.floor(((regular - price) / regular) * 100 + 1e-8);
+  return wholeDiscountPercent(Math.round(regular * 100), Math.round(price * 100));
 }

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { brandByName, canonicalBrandName } from "./brands";
 import { productSubcategories, type Category, type Product } from "./catalog";
+import { wholeDiscountPercent } from "./discount-percent";
 import { storefrontProductPath, storefrontUrl } from "./storefront-seo";
 
 // One stable, whole-word filter per category, even when names overlap or
@@ -23,10 +24,10 @@ function label(names: string[]) {
   return [...new Set(names)].join(" / ").slice(0, 100);
 }
 
-// Use the exported amounts in agorot. Round down to avoid overstating a saving.
+// Use the exported amounts in agorot.
 function discountLabel(regular: number, selling: number) {
-  const basisPoints = Math.floor((regular - selling) * 10000 / regular);
-  return basisPoints > 0 ? `${basisPoints / 100}%` : "";
+  const percent = wholeDiscountPercent(regular, selling);
+  return percent > 0 ? `${percent}%` : "";
 }
 
 export function metaCatalogCsv({ products, categories }: { products: Product[]; categories: Category[] }) {

@@ -46,7 +46,7 @@ function load(file, dependencies = {}) {
       : name === "@/lib/quantity-offers" ? load("lib/quantity-offers.ts")
       : name === "@/lib/storefront-offers" ? load("lib/storefront-offers.ts", {
         "./admin/models": load("lib/admin/models.ts"), "./catalog": storefrontCatalog,
-        "./quantity-offers": load("lib/quantity-offers.ts"),
+        "./quantity-offers": load("lib/quantity-offers.ts"), "./discount-percent": load("lib/discount-percent.ts"),
       })
       : name === "@/lib/checkout-return" ? load("lib/checkout-return.ts")
       : name === "@/lib/image-sources" ? load("lib/image-sources.ts") : require(name), module, module.exports,
