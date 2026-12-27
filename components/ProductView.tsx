@@ -110,7 +110,13 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
   const outlineId = outlineSourceId(p.id);
   const modelSku = outlineId ? outlineModelSku(outlineId, p.name) : undefined;
   const sharedModelSku = modelSku && p.choices?.length && p.choices.every(choice => choice.sku === modelSku) ? modelSku : undefined;
-  const displaySku = sharedModelSku ?? (p.colorGalleries || supplierVariants ? (!separateUnits && selectedOption ? variant?.sku : undefined) : p.sku);
+  const variantSkus = !!p.colorGalleries || supplierVariants;
+  const colorSkus = variantSkus && !separateUnits
+    ? [...new Set(p.choices?.filter(choice => choice.color === (p.colors[color] || "")).map(choice => choice.sku))] : [];
+  const displaySku = sharedModelSku ?? (!variantSkus ? p.sku : separateUnits ? undefined
+    : colorSkus.length === 1 ? colorSkus[0] : selectedOption ? variant?.sku : undefined);
+  // Keep the line in place when the SKU depends on the size, so choosing one does not move the size buttons.
+  const skuNeedsSize = !displaySku && !selectedOption && colorSkus.some(Boolean);
   const brand = brandByName(p?.brand);
   const ratings = reviewSummary(reviews);
   const sizeLabels = sizeOptions.map((option) => option.label);
@@ -324,16 +330,18 @@ function ProductDetails({ id, desc: fullDesc, setSetting, initialColor, initialS
 
         <div className="buy">
           <div className="buy-pad" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 14, fontWeight: 600 }} className="muted">
+            <div style={{ display: "flex", fontSize: 14, fontWeight: 600 }} className="muted">
               {brand ? (
                 <Link href={`/brands/${brand.id}`} className="pdp-brand-link" aria-label={`לכל מוצרי ${brand.name}`}>
                   <ProductBrand name={brand.name} inline />
                 </Link>
               ) : <span>{p.brand || "האחים כהן"}</span>}
-              <span aria-live={p.colorGalleries ? "polite" : undefined}>{displaySku && <>מק״ט <bdi>{displaySku}</bdi></>}</span>
             </div>
             {base.promoLabel && <span className="badge y product-promo-label">{base.promoLabel}</span>}
             <h1>{p.name}</h1>
+            {(displaySku || skuNeedsSize) && <span className="pdp-sku" aria-live={variantSkus ? "polite" : undefined}>
+              {displaySku ? <>מק״ט <bdi>{displaySku}</bdi></> : "מק״ט יוצג לאחר בחירת מידה"}
+            </span>}
             {soldOut ? <SoldOutBadge /> : null}
             {base.promotion && <PromotionBadge kind={base.promotion} />}
             <ProductReviewsLink summary={ratings} interaction={reviewInteraction} onReviewInteraction={setReviewInteraction} />

@@ -93,7 +93,7 @@ function productHarness(item = product, props = {}, packProduct, extras = []) {
     "@/lib/colors": { uniqueColors: (colors) => colors },
     "@/lib/product-selection": { productColorIndex: () => 0, productGalleryImages: () => [] },
     "@/lib/product-sets": load("lib/product-sets.ts", { "./product-recommendations": { complementaryAccessories: () => [], similarProducts: () => [] } }),
-    "@/lib/pricing": { fmt: String, priceFor: (p, qty) => p.price * qty, saleBadge: () => "" },
+    "@/lib/pricing": { ...load("lib/pricing.ts", { "./catalog": {} }), fmt: String, priceFor: (p, qty) => p.price * qty, saleBadge: () => "" },
     "@/lib/sizes": load("lib/sizes.ts"),
     "@/lib/suppliers/outline-model-sku": load("lib/suppliers/outline-model-sku.ts"),
     "@/lib/quantity-offers": load("lib/quantity-offers.ts"),
@@ -139,6 +139,22 @@ test("a Worker model only displays the SKU of the selected color and size", () =
   assert.equal(shown(tree).props.children,"10114M");
   addButton(tree).props.onClick();
   assert.deepEqual(app.added,[[[shirt.id,0,"M",1]]]);
+});
+
+test("the SKU sits under the product name, immediately when every size of the color shares it", () => {
+  const shirt = skus => ({ ...product, colors: ["grey", "red"], sizes: ["S", "M"], colorGalleries: { grey: ["grey.jpg"] }, deal: undefined,
+    choices: [["grey", "S", skus[0]], ["grey", "M", skus[1]], ["red", "S", "RED"]].map(([color, size, sku]) => ({
+      id: color + size, color, size, price: 29, available: true, sku,
+    })) });
+  const line = skus => {
+    const tree = productHarness(shirt(skus), { fromQuantityOffer: false }).render();
+    const heading = findElement(tree, n => Array.isArray(n.props?.children) && n.props.children.some(child => child?.type === "h1"));
+    const children = heading.props.children;
+    return children[children.findIndex(child => child?.type === "h1") + 1];
+  };
+  assert.equal(findElement(line(["GREY", "GREY"]), n => n.type === "bdi").props.children, "GREY");
+  assert.match(line(["GREY-S", "GREY-M"]).props.children, /לאחר בחירת מידה/);
+  assert.ok(!line([undefined, undefined]));
 });
 
 test("an Outline model displays the SKU before and after choosing its size", () => {
